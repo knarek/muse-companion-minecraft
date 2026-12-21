@@ -148,4 +148,3 @@ saia sozinho.
 
 GPL-2.0-or-later.
 
-Desenvolvido com assistência de IA.

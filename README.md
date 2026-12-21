@@ -143,4 +143,3 @@ log, if you want the companion to appear and leave on its own.
 
 GPL-2.0-or-later.
 
-Developed with AI assistance.
