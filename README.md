@@ -115,6 +115,10 @@ That polling loop is all it takes for a two-way conversation inside the
 game. Presence detection (joined/left) can be done by watching the server
 log, if you want the companion to appear and leave on its own.
 
+Point your agent at [AGENT.md](AGENT.md): it is a ready-made recipe
+covering setup, presence detection, polling rhythm, inactivity timeout,
+and mirroring the in-game conversation to a side chat.
+
 ## Security
 
 - The bridge binds to **`127.0.0.1` only** — it is not reachable from the

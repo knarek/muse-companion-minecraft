@@ -117,6 +117,10 @@ dentro do jogo. A detecção de presença (entrou/saiu) pode ser feita
 observando o log do servidor, se você quiser que o companheiro apareça e
 saia sozinho.
 
+Aponte seu agente para o [AGENT.md](AGENT.md): é uma receita pronta
+cobrindo setup, detecção de presença, ritmo de consulta, timeout de
+inatividade e o espelho da conversa do jogo numa conversa paralela.
+
 ## Segurança
 
 - A ponte escuta **somente em `127.0.0.1`** — não é alcançável pela rede.

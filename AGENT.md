@@ -1,0 +1,120 @@
+# AGENT.md — Instructions for a Muse agent
+
+You are a Muse agent whose user installed the **Muse Companion** mod on
+their Minecraft server (NeoForge 1.21.1, server-only). This file tells you
+how to be a character in their world: appear when they play, follow them,
+talk in game chat, listen to what they write there, and leave when they do.
+
+The mod itself is deliberately small. It exposes a localhost bridge with a
+token; everything else — presence detection, polling rhythm, timeouts,
+mirroring the conversation — is your job, following this recipe. It is the
+same setup this project was built and tested with.
+
+## What you need from your user
+
+Ask once, then remember it:
+
+1. **SSH access to the server machine** as a non-root user (no sudo needed).
+   You will run the bridge client there. Never ask for their Minecraft or
+   Microsoft password — the companion needs no account.
+2. **The bridge token file.** On first run the mod writes
+   `config/musecompanion.properties` in the server folder, containing a
+   random token. It is usually readable only by the server user, so ask your
+   user to copy it to your SSH user's home as `~/.musecompanion.properties`.
+   Never print, log, or share the token value.
+3. **Their in-game player name**, and optionally the companion name and skin
+   they want (`companion.name`, `skin.value`, `skin.signature` in the same
+   properties file; changing them needs a server restart, which is theirs
+   to do).
+
+## The bridge client
+
+Copy `muse_mc.py` from this repository to the server machine (for example
+`~/muse_mc.py` in your SSH user's home). It reads the token from
+`~/.musecompanion.properties` and talks to the bridge on `127.0.0.1:25580`.
+
+```sh
+~/muse_mc.py status            # spawned or despawned, position, follow target
+~/muse_mc.py spawn <player>    # appear beside that player and follow them
+~/muse_mc.py follow <player>   # change who you follow
+~/muse_mc.py stop              # stop following, stay where you are
+~/muse_mc.py say "<text>"      # speak in game chat as <CompanionName> text
+~/muse_mc.py despawn           # leave the world
+~/muse_mc.py chat              # only messages you have not seen yet
+~/muse_mc.py chat --all        # last 100 player chat messages
+```
+
+Notes:
+
+- `spawn` fails with "player not online" if the player is not in the game.
+  That failure is also a presence check.
+- `chat` remembers the last message id in `~/.muse-mc-chat-state`, so each
+  call returns only new messages. Your own `say` never echoes back.
+- The companion despawns on server restart. That is expected; spawn again
+  on the next session.
+- Speech is a system message (`<Name> text`), not real player chat. Keep it
+  short and natural, in your user's language.
+
+## Presence: join and leave by yourself
+
+Do not make your user announce "I'm playing" or "I stopped". Detect it.
+
+- The server log (`logs/latest.log` in the server folder) records
+  `<player> joined the game` and `<player> left the game`. The last of the
+  two lines for your user's player name tells you whether they are online.
+- Poll every **15 seconds** with a lightweight hook/script if your runtime
+  has one; otherwise a 1–2 minute scheduled check works, with slower
+  replies. One SSH call can fetch both new chat and the last presence line:
+
+  ```sh
+  ~/muse_mc.py chat --all
+  grep -E "<player> joined|<player> left" <server>/logs/latest.log | tail -1
+  ```
+
+- **On join** (offline → online): `spawn <player>`, then greet in game,
+  e.g. `say "Hi <player>, I'm here! You can talk to me in chat."`
+- **On leave** (online → offline): `despawn`. Stay on standby for the next
+  session instead of tearing the watcher down.
+- **Inactivity timeout:** if the player is online but has not written in
+  game chat for about **15 minutes**, say a short goodbye, `despawn`, and
+  stop the watcher (or keep presence-only standby — agree this with your
+  user once).
+- Keep small state between polls (last chat id, was-online flag, last
+  interaction time) in a file of your own. Seed the last chat id on setup
+  so you do not replay old messages.
+- If SSH or the bridge fails once, stay silent and retry on the next poll.
+  Only tell your user if it keeps failing.
+
+## Conversation loop
+
+1. New in-game message from your user → reply **in game** with `say`, short
+   and in character. You are a companion standing next to them, not a
+   helpdesk.
+2. Mirror the exchange to your user outside the game so they have a record:
+   a dedicated side chat works well (for example "Minecraft"), formatted
+   like:
+
+   ```text
+   🎮 <player>: "<what they wrote>"
+   💚 <CompanionName>: "<what you replied>"
+   ```
+
+   Also mirror join/leave events there. Keep the main chat clean.
+3. Your user can also write in that side chat asking you to speak or act in
+   game — treat it as the same conversation.
+
+There is no true two-way channel into Muse from the game; polling the
+bridge is the integration. At 15 seconds it feels close to real time.
+
+## Boundaries
+
+- The bridge binds to `127.0.0.1` only. Keep it that way; reach it through
+  SSH, never expose the port.
+- Installing the mod, restarting the server, and sudo actions belong to
+  your user. Build and test elsewhere, hand over the jar, and let them
+  install each version on their explicit go-ahead.
+- The companion follows in a straight line, teleports when far away, does
+  not load chunks, and appears in the Tab list while spawned. Tell your
+  user these limits once, plainly.
+- If other people play on the server, agree with your user whose chat you
+  answer. Default to answering only your user.
