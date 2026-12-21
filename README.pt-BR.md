@@ -1,0 +1,151 @@
+# <img src="icon.svg" width="52" align="center" alt="Ícone do Muse Companion"> Muse Companion
+
+[English](README.md) · **Português (Brasil)**
+
+Um mod NeoForge somente de servidor que coloca **o seu agente Muse no seu
+mundo de Minecraft como um personagem companheiro**. O companheiro é um
+FakePlayer: parece e se move como um jogador comum, segue você e fala no
+chat — mas é controlado de fora do jogo, por uma pequena ponte HTTP que
+escuta só em `127.0.0.1`. Seu agente spawna do seu lado, lê o que você
+escreve no chat do jogo e responde lá. Sem mod no cliente, sem conta extra
+de Minecraft.
+
+## Requisitos
+
+- Um **servidor NeoForge 21.1.x para Minecraft 1.21.1** (desenvolvido e
+  testado com NeoForge 21.1.268)
+- **Java 21** (runtime do servidor; também necessário para compilar)
+- Python 3 para o cliente `muse_mc.py` (opcional — `curl` puro também serve)
+
+Quem entra no servidor não precisa instalar nada: o mod é somente de
+servidor, e clientes sem ele entram normalmente.
+
+## Instalação
+
+1. Compile o jar (ou pegue de uma release):
+
+   ```sh
+   ./gradlew build        # o jar fica em build/libs/
+   # ou: make jar        # build manual com javac, veja o Makefile
+   ```
+
+2. Copie `musecompanion-<versão>.jar` para a pasta `mods/` do servidor e
+   reinicie.
+3. Na primeira subida, o mod cria `config/musecompanion.properties` com um
+   token aleatório da ponte. Guarde esse token em segredo.
+4. Copie o `muse_mc.py` para onde o seu agente roda (normalmente a mesma
+   máquina do servidor, acessada via SSH) e entregue o token a ele (abaixo).
+
+## Configuração
+
+`config/musecompanion.properties` no servidor:
+
+| Chave | Padrão | Significado |
+| --- | --- | --- |
+| `token` | *(gerado)* | Token da ponte. Obrigatório em toda requisição. |
+| `port` | `25580` | Porta da ponte, somente em `127.0.0.1`. |
+| `companion.name` | `Muse` | Nome no jogo (1–16 caracteres de `[A-Za-z0-9_]`). Dê o nome do seu agente. |
+| `skin.value` | *(vazio)* | Valor opcional da propriedade `textures` assinada pela Mojang, para skin customizada. |
+| `skin.signature` | *(vazio)* | Assinatura do `skin.value`. Os dois ou nenhum; vazio = skin padrão. |
+
+Para uma skin customizada, gere uma propriedade `textures` assinada para o
+PNG da sua skin com um serviço como o [MineSkin](https://mineskin.org) e
+cole os dois valores na config. Reinicie o servidor após alterar a config.
+
+## Comandos no jogo
+
+Exigem permissão de operador:
+
+```
+/muse spawn <player>    spawna ao lado de um jogador (e passa a segui-lo)
+/muse follow <player>   segue um jogador
+/muse stop              para de seguir
+/muse say <texto>       fala no chat como <Nome> texto
+/muse despawn           remove o companheiro
+/muse status            spawnado/despawnado, posição, alvo
+```
+
+## API da ponte
+
+Todas as requisições vão para `http://127.0.0.1:25580` (porta
+configurável) com o header `X-Muse-Token: <token>`. Token errado ou
+ausente → `401`.
+
+| Método | Rota | Efeito |
+| --- | --- | --- |
+| GET | `/status` | `ok: spawned dim=... pos=... follow=...` ou `ok: despawned` |
+| POST | `/spawn?player=Nome` | Spawna ao lado do jogador e passa a segui-lo |
+| POST | `/follow?player=Nome` | Segue o jogador (spawna se preciso) |
+| POST | `/stop` | Para de seguir |
+| POST | `/say` | Fala no chat; o corpo da requisição é o texto |
+| POST | `/despawn` | Remove o companheiro |
+| GET | `/chat?since=<id>` | JSON: mensagens de chat de jogadores com id maior que `since` |
+
+O `/chat` retorna `{"latest": <id>, "messages": [{"id", "ts", "player",
+"text"}, ...]}` — as últimas 100 mensagens de chat de jogadores reais,
+guardadas só em memória. A fala do próprio companheiro nunca ecoa nele.
+
+## O cliente `muse_mc.py`
+
+```sh
+./muse_mc.py status
+./muse_mc.py spawn Steve
+./muse_mc.py say "Oi Steve, cheguei!"
+./muse_mc.py chat          # só mensagens desde a última chamada
+./muse_mc.py chat --all    # últimas 100 mensagens
+./muse_mc.py despawn
+```
+
+Ordem de busca do token: variável `MUSE_MC_TOKEN`,
+`~/.config/muse-mc-token`, depois uma cópia da config do servidor em
+`~/.musecompanion.properties`. `MUSE_MC_URL` muda o endereço da ponte
+(padrão `http://127.0.0.1:25580`).
+
+## Como um agente Muse usa
+
+A ponte escuta só em localhost, então o agente a alcança na própria
+máquina do servidor — normalmente via SSH:
+
+1. Você entra no servidor; o agente roda `muse_mc.py spawn <seu-nome>`
+   via SSH e o companheiro aparece do seu lado.
+2. O agente consulta `muse_mc.py chat` a cada poucos segundos; quando
+   você escreve no chat do jogo, ele responde com `muse_mc.py say "..."`.
+3. Quando você sai, o agente roda `muse_mc.py despawn`.
+
+Esse laço de consulta é tudo o que precisa para uma conversa de mão dupla
+dentro do jogo. A detecção de presença (entrou/saiu) pode ser feita
+observando o log do servidor, se você quiser que o companheiro apareça e
+saia sozinho.
+
+## Segurança
+
+- A ponte escuta **somente em `127.0.0.1`** — não é alcançável pela rede.
+  Não faça port-forward dela.
+- Toda requisição exige o **token** de
+  `config/musecompanion.properties` (permissões `600` onde o sistema de
+  arquivos suporta). Trate-o como senha: quem o tiver pode fazer o
+  companheiro falar e se mover.
+- O `/chat` expõe o chat recente dos jogadores a quem tiver o token. A
+  fila vive só em memória e some no restart.
+- Os comandos `/muse` no jogo exigem permissão de operador.
+
+## Limitações
+
+- **Segue em linha reta**, sem pathfinding: flutua na sua altura em
+  escadas e encostas, e teleporta até você se ficar mais de 24 blocos
+  atrás ou se você mudar de dimensão.
+- **Não carrega chunks**: o companheiro não mantém chunks carregados e não
+  é um membro de verdade do `PlayerList` (sem player data nem
+  advancements).
+- **Despawna no restart do servidor**; spawne de novo quando for jogar.
+- **Aparece na lista do Tab** enquanto spawnado, como um fake player do
+  Carpet.
+- Não coleta itens, não luta e não interage com blocos (ainda).
+- A fala é uma mensagem de sistema (`<Nome> texto`), não chat de jogador
+  de verdade.
+
+## Licença
+
+GPL-2.0-or-later.
+
+Desenvolvido com assistência de IA.

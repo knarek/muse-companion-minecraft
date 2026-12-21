@@ -1,0 +1,156 @@
+package com.koshnarek.musecompanion;
+
+import com.mojang.brigadier.arguments.DoubleArgumentType;
+import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.logging.LogUtils;
+import net.minecraft.commands.Commands;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModContainer;
+import net.neoforged.fml.common.Mod;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.common.util.FakePlayer;
+import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import net.neoforged.neoforge.event.ServerChatEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.server.ServerStartingEvent;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import org.slf4j.Logger;
+
+/**
+ * Muse Companion: a server-only NeoForge mod that puts your Muse agent
+ * in the world as a companion character (a FakePlayer, no client mod and
+ * no extra Minecraft account needed) and exposes a localhost HTTP bridge
+ * so the agent can control it from outside the game.
+ *
+ * In-game commands (operator permission):
+ *   /muse spawn <player> | follow <player> | stop | say <text> |
+ *         despawn | status
+ */
+@Mod(MuseCompanion.MODID)
+public final class MuseCompanion {
+    public static final String MODID = "musecompanion";
+    private static final Logger LOGGER = LogUtils.getLogger();
+
+    private final ChatLog chatLog = new ChatLog();
+    private CompanionConfig config;
+    private CompanionManager companion;
+    private BridgeServer bridge;
+    private MinecraftServer server;
+
+    public MuseCompanion(IEventBus modEventBus, ModContainer modContainer) {
+        NeoForge.EVENT_BUS.addListener(this::onServerStarting);
+        NeoForge.EVENT_BUS.addListener(this::onServerStopping);
+        NeoForge.EVENT_BUS.addListener(this::onRegisterCommands);
+        NeoForge.EVENT_BUS.addListener(this::onServerTick);
+        NeoForge.EVENT_BUS.addListener(this::onPlayerLoggedIn);
+        NeoForge.EVENT_BUS.addListener(this::onServerChat);
+        LOGGER.info("[MuseCompanion] Mod loaded");
+    }
+
+    private void onServerStarting(ServerStartingEvent event) {
+        server = event.getServer();
+        try {
+            config = CompanionConfig.load(LOGGER);
+        } catch (Exception e) {
+            LOGGER.error("[MuseCompanion] Failed to load config", e);
+            return;
+        }
+        companion = new CompanionManager(config);
+        bridge = new BridgeServer(server, companion, chatLog, config, LOGGER);
+        bridge.start();
+    }
+
+    private void onServerStopping(ServerStoppingEvent event) {
+        if (bridge != null) {
+            bridge.stop();
+            bridge = null;
+        }
+        if (companion != null) {
+            companion.despawn(server);
+        }
+    }
+
+    private void onServerTick(ServerTickEvent.Post event) {
+        if (server != null && companion != null) {
+            companion.tick(server);
+        }
+    }
+
+    private void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
+        if (companion != null && event.getEntity() instanceof ServerPlayer player) {
+            companion.onPlayerLoggedIn(player);
+        }
+    }
+
+    /**
+     * Real player chat -> queue the agent reads through the bridge
+     * (GET /chat). ServerChatEvent only fires for player chat, not for
+     * system messages, so the companion's own "<Name> ..." speech does
+     * not echo; the checks below are extra defense against fake players
+     * and the companion itself.
+     */
+    private void onServerChat(ServerChatEvent event) {
+        ServerPlayer player = event.getPlayer();
+        if (player instanceof FakePlayer) {
+            return;
+        }
+        String name = player.getGameProfile().getName();
+        if (config != null && config.companionName.equals(name)) {
+            return;
+        }
+        chatLog.add(name, event.getRawText());
+    }
+
+    private void onRegisterCommands(RegisterCommandsEvent event) {
+        event.getDispatcher().register(Commands.literal("muse")
+                .requires(src -> src.hasPermission(2))
+                .then(Commands.literal("spawn")
+                        .then(Commands.argument("player", StringArgumentType.word())
+                                .executes(ctx -> reply(ctx.getSource(),
+                                        companion().spawn(ctx.getSource().getServer(),
+                                                StringArgumentType.getString(ctx, "player"))))))
+                .then(Commands.literal("spawnat")
+                        .then(Commands.argument("x", DoubleArgumentType.doubleArg())
+                        .then(Commands.argument("y", DoubleArgumentType.doubleArg())
+                        .then(Commands.argument("z", DoubleArgumentType.doubleArg())
+                                .executes(ctx -> reply(ctx.getSource(),
+                                        companion().spawnAt(ctx.getSource().getServer(),
+                                                DoubleArgumentType.getDouble(ctx, "x"),
+                                                DoubleArgumentType.getDouble(ctx, "y"),
+                                                DoubleArgumentType.getDouble(ctx, "z"))))))))
+                .then(Commands.literal("follow")
+                        .then(Commands.argument("player", StringArgumentType.word())
+                                .executes(ctx -> reply(ctx.getSource(),
+                                        companion().follow(ctx.getSource().getServer(),
+                                                StringArgumentType.getString(ctx, "player"))))))
+                .then(Commands.literal("stop")
+                        .executes(ctx -> reply(ctx.getSource(), companion().stopFollow())))
+                .then(Commands.literal("say")
+                        .then(Commands.argument("text", StringArgumentType.greedyString())
+                                .executes(ctx -> reply(ctx.getSource(),
+                                        companion().say(ctx.getSource().getServer(),
+                                                StringArgumentType.getString(ctx, "text"))))))
+                .then(Commands.literal("despawn")
+                        .executes(ctx -> reply(ctx.getSource(),
+                                companion().despawn(ctx.getSource().getServer()))))
+                .then(Commands.literal("status")
+                        .executes(ctx -> reply(ctx.getSource(),
+                                companion().status(ctx.getSource().getServer())))));
+    }
+
+    private CompanionManager companion() {
+        if (companion == null) {
+            throw new IllegalStateException("Muse Companion is not initialized yet");
+        }
+        return companion;
+    }
+
+    private static int reply(net.minecraft.commands.CommandSourceStack src, String msg) {
+        src.sendSuccess(() -> Component.literal("[Muse] " + msg), false);
+        return msg.startsWith("error") ? 0 : 1;
+    }
+}

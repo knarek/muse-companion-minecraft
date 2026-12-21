@@ -1,0 +1,98 @@
+package com.koshnarek.musecompanion;
+
+import net.neoforged.fml.loading.FMLPaths;
+import org.slf4j.Logger;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Properties;
+import java.util.UUID;
+
+/**
+ * Configuration in config/musecompanion.properties, created on first run
+ * with a random bridge token:
+ *
+ *   token            bridge token (generated if empty; keep it secret)
+ *   port             bridge port on 127.0.0.1 (default 25580)
+ *   companion.name   in-game name of the companion (default "Muse";
+ *                    1-16 chars of [A-Za-z0-9_], like a player name)
+ *   skin.value       optional Mojang-signed "textures" property value
+ *   skin.signature   optional signature for skin.value (both or neither;
+ *                    empty = default Minecraft skin)
+ */
+public final class CompanionConfig {
+    public final String token;
+    public final int port;
+    public final String companionName;
+    public final String skinValue;
+    public final String skinSignature;
+
+    private CompanionConfig(String token, int port, String companionName,
+                            String skinValue, String skinSignature) {
+        this.token = token;
+        this.port = port;
+        this.companionName = companionName;
+        this.skinValue = skinValue;
+        this.skinSignature = skinSignature;
+    }
+
+    public static CompanionConfig load(Logger log) throws IOException {
+        Path file = FMLPaths.CONFIGDIR.get().resolve("musecompanion.properties");
+        Properties props = new Properties();
+        if (Files.exists(file)) {
+            try (InputStream in = Files.newInputStream(file)) {
+                props.load(in);
+            }
+        }
+        String token = props.getProperty("token", "").strip();
+        if (token.isEmpty()) {
+            token = UUID.randomUUID().toString().replace("-", "")
+                    + UUID.randomUUID().toString().replace("-", "");
+            props.setProperty("token", token);
+        }
+        int port = parsePort(props.getProperty("port", "25580"));
+        props.setProperty("port", Integer.toString(port));
+        String name = sanitizeName(props.getProperty("companion.name", "Muse"));
+        props.setProperty("companion.name", name);
+        String skinValue = props.getProperty("skin.value", "").strip();
+        String skinSignature = props.getProperty("skin.signature", "").strip();
+        props.setProperty("skin.value", skinValue);
+        props.setProperty("skin.signature", skinSignature);
+
+        Files.createDirectories(file.getParent());
+        try (OutputStream out = Files.newOutputStream(file)) {
+            props.store(out, "Muse Companion - local bridge. Do NOT share the token.");
+        }
+        try {
+            Files.setPosixFilePermissions(file,
+                    java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+        } catch (Exception ignored) {
+            // filesystem without POSIX permissions: carry on
+        }
+        log.info("[MuseCompanion] Companion name '{}', bridge port {}", name, port);
+        return new CompanionConfig(token, port, name, skinValue, skinSignature);
+    }
+
+    private static int parsePort(String raw) {
+        try {
+            int port = Integer.parseInt(raw.strip());
+            if (port >= 1 && port <= 65535) {
+                return port;
+            }
+        } catch (NumberFormatException ignored) {
+        }
+        return 25580;
+    }
+
+    /** Player names: 1-16 chars of [A-Za-z0-9_]. Anything else -> "Muse". */
+    private static String sanitizeName(String raw) {
+        String name = raw == null ? "" : raw.strip();
+        if (name.matches("[A-Za-z0-9_]{1,16}")) {
+            return name;
+        }
+        return "Muse";
+    }
+}

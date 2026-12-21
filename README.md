@@ -1,0 +1,146 @@
+# <img src="icon.svg" width="52" align="center" alt="Muse Companion icon"> Muse Companion
+
+**English** · [Português (Brasil)](README.pt-BR.md)
+
+A server-only NeoForge mod that puts **your Muse agent in your Minecraft
+world as a companion character**. The companion is a FakePlayer: it looks
+and moves like a regular player, follows you around, and speaks in chat —
+but it is controlled from outside the game, through a small HTTP bridge
+that only listens on `127.0.0.1`. Your agent spawns beside you, reads what
+you write in the in-game chat, and replies there. No client mod, no extra
+Minecraft account.
+
+## Requirements
+
+- A **NeoForge 21.1.x server for Minecraft 1.21.1** (developed and tested
+  against NeoForge 21.1.268)
+- **Java 21** (the server's runtime; also needed to build)
+- Python 3 for the `muse_mc.py` client (optional — plain `curl` works too)
+
+Players connecting to the server need nothing installed: the mod is
+server-only, and clients without it can join normally.
+
+## Install
+
+1. Build the jar (or grab it from a release):
+
+   ```sh
+   ./gradlew build        # jar lands in build/libs/
+   # or: make jar        # manual javac build, see Makefile
+   ```
+
+2. Copy `musecompanion-<version>.jar` into your server's `mods/` folder
+   and restart the server.
+3. On first start the mod creates `config/musecompanion.properties` with a
+   random bridge token. Keep that token secret.
+4. Copy `muse_mc.py` to wherever your agent runs (usually the same machine
+   as the server, reached over SSH) and give it the token (see below).
+
+## Configuration
+
+`config/musecompanion.properties` on the server:
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `token` | *(generated)* | Bridge token. Required on every request. |
+| `port` | `25580` | Bridge port, bound to `127.0.0.1` only. |
+| `companion.name` | `Muse` | In-game name (1–16 chars of `[A-Za-z0-9_]`). Name it after your agent. |
+| `skin.value` | *(empty)* | Optional Mojang-signed `textures` property value for a custom skin. |
+| `skin.signature` | *(empty)* | Signature for `skin.value`. Both or neither; empty = default skin. |
+
+For a custom skin, generate a signed textures property for your skin PNG
+with a service such as [MineSkin](https://mineskin.org) and paste both
+values into the config. Restart the server after changing the config.
+
+## In-game commands
+
+Operator permission required:
+
+```
+/muse spawn <player>    spawn beside a player (and follow them)
+/muse follow <player>   follow a player
+/muse stop              stop following
+/muse say <text>        speak in chat as <Name> text
+/muse despawn           remove the companion
+/muse status            spawned/despawned, position, follow target
+```
+
+## Bridge API
+
+All requests go to `http://127.0.0.1:25580` (configurable port) with the
+header `X-Muse-Token: <token>`. Wrong or missing token → `401`.
+
+| Method | Route | Effect |
+| --- | --- | --- |
+| GET | `/status` | `ok: spawned dim=... pos=... follow=...` or `ok: despawned` |
+| POST | `/spawn?player=Name` | Spawn beside that player and follow them |
+| POST | `/follow?player=Name` | Follow that player (spawns if needed) |
+| POST | `/stop` | Stop following |
+| POST | `/say` | Speak in chat; request body is the text |
+| POST | `/despawn` | Remove the companion |
+| GET | `/chat?since=<id>` | JSON: player chat messages with id greater than `since` |
+
+`/chat` returns `{"latest": <id>, "messages": [{"id", "ts", "player",
+"text"}, ...]}` — the last 100 real-player chat messages, kept in memory
+only. The companion's own speech never echoes into it.
+
+## The `muse_mc.py` client
+
+```sh
+./muse_mc.py status
+./muse_mc.py spawn Steve
+./muse_mc.py say "Hi Steve, I am here!"
+./muse_mc.py chat          # only messages since the last call
+./muse_mc.py chat --all    # last 100 messages
+./muse_mc.py despawn
+```
+
+Token lookup order: `MUSE_MC_TOKEN` env var, `~/.config/muse-mc-token`,
+then a copy of the server config at `~/.musecompanion.properties`.
+`MUSE_MC_URL` overrides the bridge address (default
+`http://127.0.0.1:25580`).
+
+## How a Muse agent uses it
+
+The bridge only listens on localhost, so the agent reaches it on the
+server machine itself — typically over SSH:
+
+1. You join your server; the agent runs `muse_mc.py spawn <your-name>`
+   over SSH and the companion appears beside you.
+2. The agent polls `muse_mc.py chat` every few seconds; when you write
+   in the in-game chat, it answers with `muse_mc.py say "..."`.
+3. When you leave, the agent runs `muse_mc.py despawn`.
+
+That polling loop is all it takes for a two-way conversation inside the
+game. Presence detection (joined/left) can be done by watching the server
+log, if you want the companion to appear and leave on its own.
+
+## Security
+
+- The bridge binds to **`127.0.0.1` only** — it is not reachable from the
+  network. Do not port-forward it.
+- Every request needs the **token** from
+  `config/musecompanion.properties` (file permissions `600` where the
+  filesystem supports it). Treat it like a password: anyone with it can
+  make the companion speak and move.
+- `/chat` exposes recent player chat to whoever holds the token. The
+  queue lives in memory only and is cleared on restart.
+- In-game `/muse` commands require operator permission.
+
+## Limitations
+
+- **Straight-line following**, no pathfinding: the companion floats at
+  your height on stairs and slopes, and teleports to you if it falls more
+  than 24 blocks behind or you change dimension.
+- **No chunk loading**: the companion does not keep chunks loaded and is
+  not a real `PlayerList` member (no player data or advancements).
+- **Despawns on server restart**; spawn it again when you play.
+- It **appears in the Tab list** while spawned, like a Carpet fake player.
+- It does not pick up items, fight, or interact with blocks (yet).
+- Speech is a system message (`<Name> text`), not real player chat.
+
+## License
+
+GPL-2.0-or-later.
+
+Developed with AI assistance.
