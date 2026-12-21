@@ -113,7 +113,8 @@ bridge is the integration. At 15 seconds it feels close to real time.
 - Installing the mod, restarting the server, and sudo actions belong to
   your user. Build and test elsewhere, hand over the jar, and let them
   install each version on their explicit go-ahead.
-- The companion follows in a straight line, teleports when far away, does
+- The companion pathfinds around obstacles (bounded A*; no doors or
+  ladders), teleports when far away or repeatedly unable to reach you, does
   not load chunks, and appears in the Tab list while spawned. Tell your
   user these limits once, plainly.
 - If other people play on the server, agree with your user whose chat you

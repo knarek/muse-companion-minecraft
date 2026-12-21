@@ -47,6 +47,7 @@ server-only, and clients without it can join normally.
 | `companion.name` | `Muse` | In-game name (1–16 chars of `[A-Za-z0-9_]`). Name it after your agent. |
 | `skin.value` | *(empty)* | Optional Mojang-signed `textures` property value for a custom skin. |
 | `skin.signature` | *(empty)* | Signature for `skin.value`. Both or neither; empty = default skin. |
+| `pathfinding.enabled` | `true` | A* pathfinding when following. `false` = legacy straight-line following. |
 
 For a custom skin, generate a signed textures property for your skin PNG
 with a service such as [MineSkin](https://mineskin.org) and paste both
@@ -133,9 +134,11 @@ and mirroring the in-game conversation to a side chat.
 
 ## Limitations
 
-- **Straight-line following**, no pathfinding: the companion floats at
-  your height on stairs and slopes, and teleports to you if it falls more
-  than 24 blocks behind or you change dimension.
+- **Pathfinding is bounded**: the companion walks around obstacles,
+  steps up one block, drops up to three, and swims slowly, but it does
+  not open doors or climb ladders. If it falls more than 24 blocks
+  behind, changes dimension, or repeatedly cannot find a path, it
+  teleports to you as a fallback.
 - **No chunk loading**: the companion does not keep chunks loaded and is
   not a real `PlayerList` member (no player data or advancements).
 - **Despawns on server restart**; spawn it again when you play.

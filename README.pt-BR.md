@@ -47,6 +47,7 @@ servidor, e clientes sem ele entram normalmente.
 | `companion.name` | `Muse` | Nome no jogo (1–16 caracteres de `[A-Za-z0-9_]`). Dê o nome do seu agente. |
 | `skin.value` | *(vazio)* | Valor opcional da propriedade `textures` assinada pela Mojang, para skin customizada. |
 | `skin.signature` | *(vazio)* | Assinatura do `skin.value`. Os dois ou nenhum; vazio = skin padrão. |
+| `pathfinding.enabled` | `true` | Pathfinding A* ao seguir. `false` = seguir em linha reta (legado). |
 
 Para uma skin customizada, gere uma propriedade `textures` assinada para o
 PNG da sua skin com um serviço como o [MineSkin](https://mineskin.org) e
@@ -135,9 +136,11 @@ inatividade e o espelho da conversa do jogo numa conversa paralela.
 
 ## Limitações
 
-- **Segue em linha reta**, sem pathfinding: flutua na sua altura em
-  escadas e encostas, e teleporta até você se ficar mais de 24 blocos
-  atrás ou se você mudar de dimensão.
+- **Pathfinding com limites**: o companheiro contorna obstáculos, sobe
+  um bloco, desce até três e nada devagar, mas não abre portas nem sobe
+  escadas de mão. Se ficar mais de 24 blocos atrás, mudar de dimensão
+  ou não encontrar caminho repetidamente, teleporta até você como
+  fallback.
 - **Não carrega chunks**: o companheiro não mantém chunks carregados e não
   é um membro de verdade do `PlayerList` (sem player data nem
   advancements).
