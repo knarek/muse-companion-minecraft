@@ -411,13 +411,18 @@ public final class CompanionManager {
         }
         pickupCooldown = 4; // scan every 5 ticks
         ServerLevel level = companion.serverLevel();
-        AABB box = companion.getBoundingBox().inflate(1.5, 0.5, 1.5);
+        AABB box = companion.getBoundingBox().inflate(2.0, 0.5, 2.0);
         for (ItemEntity entity : level.getEntitiesOfClass(ItemEntity.class, box)) {
             if (!entity.isAlive() || entity.hasPickUpDelay()) {
                 continue;
             }
-            if (entity.getOwner() != null && entity.getOwner() != companion) {
-                continue; // freshly dropped by someone else: not ours to grab
+            if (entity.getOwner() != null && entity.getOwner() != companion
+                    && entity.getAge() < 40) {
+                // Thrown by someone else less than ~2s ago: give them a
+                // grace period (they may want it back). After that it is
+                // fair game — that is how players gift items to the
+                // companion by throwing them at its feet.
+                continue;
             }
             ItemStack stack = entity.getItem();
             if (stack.isEmpty()) {

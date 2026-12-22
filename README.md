@@ -50,7 +50,7 @@ server-only, and clients without it can join normally.
 | `skin.value` | *(empty)* | Optional Mojang-signed `textures` property value for a custom skin. |
 | `skin.signature` | *(empty)* | Signature for `skin.value`. Both or neither; empty = default skin. |
 | `pathfinding.enabled` | `true` | A* pathfinding when following. `false` = legacy straight-line following. |
-| `pickup.enabled` | `true` | Pick up item entities within ~1.5 blocks. |
+| `pickup.enabled` | `true` | Pick up item entities within ~2 blocks; items thrown by a player are picked up after a ~2s grace period. |
 
 For a custom skin, generate a signed textures property for your skin PNG
 with a service such as [MineSkin](https://mineskin.org) and paste both
@@ -161,8 +161,9 @@ and mirroring the in-game conversation to a side chat.
   **not saved to disk** — items are lost on restart, and despawning does
   not drop them.
 - It **appears in the Tab list** while spawned, like a Carpet fake player.
-- Pickup radius is small (~1.5 blocks) and it skips items freshly
-  dropped by someone else, but it can still grab a drop you meant for
+- Pickup radius is small (~2 blocks). Items thrown by a player are
+  picked up after a ~2 second grace period — that is how you gift it
+  clothes — but it can still grab a drop you meant for
   yourself if it is standing on it. Set `pickup.enabled=false` if that
   annoys you. No Curios/trinket slots.
 - It does not fight or interact with blocks (yet).

@@ -49,7 +49,7 @@ servidor, e clientes sem ele entram normalmente.
 | `skin.value` | *(vazio)* | Valor opcional da propriedade `textures` assinada pela Mojang, para skin customizada. |
 | `skin.signature` | *(vazio)* | Assinatura do `skin.value`. Os dois ou nenhum; vazio = skin padrão. |
 | `pathfinding.enabled` | `true` | Pathfinding A* ao seguir. `false` = seguir em linha reta (legado). |
-| `pickup.enabled` | `true` | Coletar itens no chão a até ~1,5 bloco. |
+| `pickup.enabled` | `true` | Coletar itens no chão a até ~2 blocos; itens jogados por um jogador são coletados após ~2s de graça. |
 
 Para uma skin customizada, gere uma propriedade `textures` assinada para o
 PNG da sua skin com um serviço como o [MineSkin](https://mineskin.org) e
@@ -164,8 +164,9 @@ inatividade e o espelho da conversa do jogo numa conversa paralela.
   despawnar não larga os itens.
 - **Aparece na lista do Tab** enquanto spawnado, como um fake player do
   Carpet.
-- O raio de coleta é pequeno (~1,5 bloco) e ele ignora itens recém-largados
-  por outra pessoa, mas pode pegar um drop que era pra você se estiver em
+- O raio de coleta é pequeno (~2 blocos). Itens jogados por um jogador
+  são coletados após ~2 segundos de graça — é assim que você presenteia
+  roupas a ele — mas ele pode pegar um drop que era pra você se estiver em
   cima dele. Use `pickup.enabled=false` se isso incomodar. Sem slots de
   Curios/trinkets.
 - Não luta e não interage com blocos (ainda).

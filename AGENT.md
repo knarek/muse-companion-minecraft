@@ -115,9 +115,9 @@ bridge is the integration. At 15 seconds it feels close to real time.
 You have a real player inventory and visible equipment.
 
 - **Pickup is automatic** (`pickup.enabled`, default on): item entities
-  within ~1.5 blocks go into your inventory, except items freshly dropped
-  by someone else. If your user drops armor or clothes at your feet on
-  purpose, walk onto them (follow does this) or wait — then check
+  within ~2 blocks go into your inventory. Items thrown by a player are
+  picked up after a ~2 second grace period. If your user drops armor or
+  clothes at your feet on purpose, wait a couple of seconds — then check
   `inventory` and `equip` each piece. Tell your user this is how to give
   you things. Mind the flip side: standing on their drops can steal them;
   `stop` a few blocks away when they are sorting loot.
