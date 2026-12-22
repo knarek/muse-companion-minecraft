@@ -30,6 +30,10 @@ import java.util.concurrent.TimeUnit;
  *   POST /say            (body = text)
  *   POST /despawn
  *   GET  /chat?since=<id>  (JSON: player chat messages after the id)
+ *   GET  /inventory        (JSON: items, armor, hands)
+ *   POST /equip?item=<slot index or item id>
+ *   POST /unequip?part=helmet|chest|legs|feet|mainhand|offhand
+ *   POST /drop?item=<slot index, item id or part>&count=<n>
  *
  * Every world action runs on the server main thread (server.execute),
  * never on the HTTP thread.
@@ -95,6 +99,11 @@ public final class BridgeServer {
                 return;
             }
             String body = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            if ("/inventory".equals(path)) {
+                String json = onServer(companion::inventoryJson);
+                respond(ex, 200, json, "application/json; charset=utf-8");
+                return;
+            }
             String result = switch (path) {
                 case "/status" -> onServer(() -> "ok: " + companion.status(server));
                 case "/spawn" -> onServer(() -> companion.spawn(server, q.getOrDefault("player", "")));
@@ -102,6 +111,13 @@ public final class BridgeServer {
                 case "/stop" -> onServer(companion::stopFollow);
                 case "/say" -> onServer(() -> companion.say(server, body));
                 case "/despawn" -> onServer(() -> companion.despawn(server));
+                case "/equip" -> onServer(() -> companion.equip(server,
+                        q.getOrDefault("item", q.getOrDefault("slot", ""))));
+                case "/unequip" -> onServer(() -> companion.unequip(server,
+                        q.getOrDefault("part", "")));
+                case "/drop" -> onServer(() -> companion.drop(server,
+                        q.getOrDefault("item", q.getOrDefault("slot", "")),
+                        parseCount(q.get("count"))));
                 default -> null;
             };
             if (result == null) {
@@ -112,6 +128,14 @@ public final class BridgeServer {
         } catch (Exception e) {
             log.error("[MuseCompanion] HTTP bridge error", e);
             respond(ex, 500, "error: " + e.getMessage());
+        }
+    }
+
+    private static int parseCount(String raw) {
+        try {
+            return raw == null ? 0 : Integer.parseInt(raw.strip());
+        } catch (NumberFormatException e) {
+            return 0;
         }
     }
 

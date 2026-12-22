@@ -24,6 +24,7 @@ import java.util.UUID;
  *                    empty = default Minecraft skin)
  *   pathfinding.enabled  A* pathfinding when following (default true;
  *                    false = legacy straight-line following)
+ *   pickup.enabled   pick up nearby item entities (default true)
  */
 public final class CompanionConfig {
     public final String token;
@@ -32,16 +33,18 @@ public final class CompanionConfig {
     public final String skinValue;
     public final String skinSignature;
     public final boolean pathfindingEnabled;
+    public final boolean pickupEnabled;
 
     private CompanionConfig(String token, int port, String companionName,
                             String skinValue, String skinSignature,
-                            boolean pathfindingEnabled) {
+                            boolean pathfindingEnabled, boolean pickupEnabled) {
         this.token = token;
         this.port = port;
         this.companionName = companionName;
         this.skinValue = skinValue;
         this.skinSignature = skinSignature;
         this.pathfindingEnabled = pathfindingEnabled;
+        this.pickupEnabled = pickupEnabled;
     }
 
     public static CompanionConfig load(Logger log) throws IOException {
@@ -69,6 +72,9 @@ public final class CompanionConfig {
         boolean pathfinding = !"false".equalsIgnoreCase(
                 props.getProperty("pathfinding.enabled", "true").strip());
         props.setProperty("pathfinding.enabled", Boolean.toString(pathfinding));
+        boolean pickup = !"false".equalsIgnoreCase(
+                props.getProperty("pickup.enabled", "true").strip());
+        props.setProperty("pickup.enabled", Boolean.toString(pickup));
 
         Files.createDirectories(file.getParent());
         try (OutputStream out = Files.newOutputStream(file)) {
@@ -81,7 +87,7 @@ public final class CompanionConfig {
             // filesystem without POSIX permissions: carry on
         }
         log.info("[MuseCompanion] Companion name '{}', bridge port {}", name, port);
-        return new CompanionConfig(token, port, name, skinValue, skinSignature, pathfinding);
+        return new CompanionConfig(token, port, name, skinValue, skinSignature, pathfinding, pickup);
     }
 
     private static int parsePort(String raw) {

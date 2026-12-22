@@ -1,6 +1,7 @@
 package com.koshnarek.musecompanion;
 
 import com.mojang.brigadier.arguments.DoubleArgumentType;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.logging.LogUtils;
 import net.minecraft.commands.Commands;
@@ -28,7 +29,8 @@ import org.slf4j.Logger;
  *
  * In-game commands (operator permission):
  *   /muse spawn <player> | follow <player> | stop | say <text> |
- *         despawn | status
+ *         despawn | status | inventory | equip <slot-or-item> |
+ *         unequip <part> | drop <slot-or-item> [count]
  */
 @Mod(MuseCompanion.MODID)
 public final class MuseCompanion {
@@ -139,7 +141,30 @@ public final class MuseCompanion {
                                 companion().despawn(ctx.getSource().getServer()))))
                 .then(Commands.literal("status")
                         .executes(ctx -> reply(ctx.getSource(),
-                                companion().status(ctx.getSource().getServer())))));
+                                companion().status(ctx.getSource().getServer()))))
+                .then(Commands.literal("inventory")
+                        .executes(ctx -> reply(ctx.getSource(),
+                                companion().inventoryJson())))
+                .then(Commands.literal("equip")
+                        .then(Commands.argument("item", StringArgumentType.word())
+                                .executes(ctx -> reply(ctx.getSource(),
+                                        companion().equip(ctx.getSource().getServer(),
+                                                StringArgumentType.getString(ctx, "item"))))))
+                .then(Commands.literal("unequip")
+                        .then(Commands.argument("part", StringArgumentType.word())
+                                .executes(ctx -> reply(ctx.getSource(),
+                                        companion().unequip(ctx.getSource().getServer(),
+                                                StringArgumentType.getString(ctx, "part"))))))
+                .then(Commands.literal("drop")
+                        .then(Commands.argument("item", StringArgumentType.word())
+                                .executes(ctx -> reply(ctx.getSource(),
+                                        companion().drop(ctx.getSource().getServer(),
+                                                StringArgumentType.getString(ctx, "item"), 0)))
+                                .then(Commands.argument("count", IntegerArgumentType.integer(1))
+                                        .executes(ctx -> reply(ctx.getSource(),
+                                                companion().drop(ctx.getSource().getServer(),
+                                                        StringArgumentType.getString(ctx, "item"),
+                                                        IntegerArgumentType.getInteger(ctx, "count"))))))));
     }
 
     private CompanionManager companion() {

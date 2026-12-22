@@ -7,8 +7,10 @@ world as a companion character**. The companion is a FakePlayer: it looks
 and moves like a regular player, follows you around, and speaks in chat —
 but it is controlled from outside the game, through a small HTTP bridge
 that only listens on `127.0.0.1`. Your agent spawns beside you, reads what
-you write in the in-game chat, and replies there. No client mod, no extra
-Minecraft account.
+you write in the in-game chat, and replies there. It has a real
+inventory: it picks up items, wears armor and clothing visibly, holds
+things, and drops them on request. No client mod, no extra Minecraft
+account.
 
 ## Requirements
 
@@ -48,6 +50,7 @@ server-only, and clients without it can join normally.
 | `skin.value` | *(empty)* | Optional Mojang-signed `textures` property value for a custom skin. |
 | `skin.signature` | *(empty)* | Signature for `skin.value`. Both or neither; empty = default skin. |
 | `pathfinding.enabled` | `true` | A* pathfinding when following. `false` = legacy straight-line following. |
+| `pickup.enabled` | `true` | Pick up item entities within ~1.5 blocks. |
 
 For a custom skin, generate a signed textures property for your skin PNG
 with a service such as [MineSkin](https://mineskin.org) and paste both
@@ -64,6 +67,10 @@ Operator permission required:
 /muse say <text>        speak in chat as <Name> text
 /muse despawn           remove the companion
 /muse status            spawned/despawned, position, follow target
+/muse inventory         items, armor and hands (JSON)
+/muse equip <slot-or-item>    wear armor/clothing or hold an item
+/muse unequip <part>    helmet|chest|legs|feet|mainhand|offhand
+/muse drop <slot-or-item> [count]
 ```
 
 ## Bridge API
@@ -80,6 +87,10 @@ header `X-Muse-Token: <token>`. Wrong or missing token → `401`.
 | POST | `/say` | Speak in chat; request body is the text |
 | POST | `/despawn` | Remove the companion |
 | GET | `/chat?since=<id>` | JSON: player chat messages with id greater than `since` |
+| GET | `/inventory` | JSON: `items` (slot, item id, count, name), `armor`, `mainhand`, `offhand` |
+| POST | `/equip?item=<slot-or-item>` | Wear armor/clothing in its slot (swapping the worn piece back), or hold anything else in the main hand |
+| POST | `/unequip?part=<part>` | Move helmet/chest/legs/feet/mainhand/offhand back to the inventory |
+| POST | `/drop?item=<slot-or-item-or-part>&count=<n>` | Drop items in front of the companion |
 
 `/chat` returns `{"latest": <id>, "messages": [{"id", "ts", "player",
 "text"}, ...]}` — the last 100 real-player chat messages, kept in memory
@@ -93,6 +104,10 @@ only. The companion's own speech never echoes into it.
 ./muse_mc.py say "Hi Steve, I am here!"
 ./muse_mc.py chat          # only messages since the last call
 ./muse_mc.py chat --all    # last 100 messages
+./muse_mc.py inventory
+./muse_mc.py equip minecraft:diamond_helmet
+./muse_mc.py unequip helmet
+./muse_mc.py drop minecraft:dirt 10
 ./muse_mc.py despawn
 ```
 
@@ -141,9 +156,16 @@ and mirroring the in-game conversation to a side chat.
   teleports to you as a fallback.
 - **No chunk loading**: the companion does not keep chunks loaded and is
   not a real `PlayerList` member (no player data or advancements).
-- **Despawns on server restart**; spawn it again when you play.
+- **Despawns on server restart**; spawn it again when you play. Its
+  inventory survives despawn/respawn within the same server run, but is
+  **not saved to disk** — items are lost on restart, and despawning does
+  not drop them.
 - It **appears in the Tab list** while spawned, like a Carpet fake player.
-- It does not pick up items, fight, or interact with blocks (yet).
+- Pickup radius is small (~1.5 blocks) and it skips items freshly
+  dropped by someone else, but it can still grab a drop you meant for
+  yourself if it is standing on it. Set `pickup.enabled=false` if that
+  annoys you. No Curios/trinket slots.
+- It does not fight or interact with blocks (yet).
 - Speech is a system message (`<Name> text`), not real player chat.
 
 ## License

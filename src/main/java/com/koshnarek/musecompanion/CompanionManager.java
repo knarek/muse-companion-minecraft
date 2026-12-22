@@ -1,12 +1,21 @@
 package com.koshnarek.musecompanion;
 
 import com.mojang.authlib.GameProfile;
+import com.mojang.datafixers.util.Pair;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ClientboundSetEquipmentPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoRemovePacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.item.Equipable;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.util.FakePlayer;
 
@@ -35,10 +44,16 @@ import java.util.UUID;
  * pathfinding.enabled=true, with teleport as fallback when too far
  * behind, in another dimension, or repeatedly unable to find a path.
  *
+ * Inventory: the FakePlayer's real player inventory. It picks up
+ * nearby item entities (pickup.enabled), can wear armor / hold items
+ * visibly (equipment packets broadcast on every change), and drop
+ * items. The inventory is snapshotted on despawn and restored on the
+ * next spawn within the same server run; it is NOT saved to disk, so
+ * items are lost on server restart (despawn does not drop them).
+ *
  * Known limitations:
- * - Does not open doors, climb ladders, pick up items, fight, or
- *   interact with blocks.
- * - Despawns on server restart.
+ * - Does not open doors, climb ladders, fight, or interact with blocks.
+ * - Despawns on server restart; inventory does not survive it.
  */
 public final class CompanionManager {
     private final CompanionConfig config;
@@ -56,6 +71,13 @@ public final class CompanionManager {
     private int noPathCount;
     private Vec3 lastPos;
     private int stuckTicks;
+
+    // Inventory snapshot kept across despawn/respawn (same server run).
+    private java.util.List<ItemStack> savedItems;
+    private java.util.List<ItemStack> savedArmor;
+    private java.util.List<ItemStack> savedOffhand;
+    private int savedSelected;
+    private int pickupCooldown;
 
     public CompanionManager(CompanionConfig config) {
         this.config = config;
@@ -95,12 +117,14 @@ public final class CompanionManager {
             return "ok: " + name() + " teleported near " + playerName;
         }
         companion = newCompanion(level);
+        restoreInventory();
         companion.setPos(pos.x, pos.y, pos.z);
         companion.setYRot(target.getYRot());
         companion.setInvulnerable(true);
         if (!addCompanion(server, level)) {
             return "error: server refused to add the entity";
         }
+        broadcastEquipment(server);
         followTargetName = playerName;
         return "ok: " + name() + " spawned near " + playerName;
     }
@@ -113,11 +137,13 @@ public final class CompanionManager {
             return "ok: " + name() + " teleported to " + x + "," + y + "," + z;
         }
         companion = newCompanion(level);
+        restoreInventory();
         companion.setPos(x, y, z);
         companion.setInvulnerable(true);
         if (!addCompanion(server, level)) {
             return "error: server refused to add the entity";
         }
+        broadcastEquipment(server);
         return "ok: " + name() + " spawned at " + x + "," + y + "," + z;
     }
 
@@ -157,6 +183,7 @@ public final class CompanionManager {
             companion = null;
             return "ok: already despawned";
         }
+        snapshotInventory();
         companion.discard();
         companion = null;
         if (server != null) {
@@ -173,7 +200,11 @@ public final class CompanionManager {
 
     /** Called every server tick (main thread). */
     public synchronized void tick(MinecraftServer server) {
-        if (!isSpawned() || followTargetName == null) {
+        if (!isSpawned()) {
+            return;
+        }
+        pickupNearby(server);
+        if (followTargetName == null) {
             return;
         }
         ServerPlayer target = server.getPlayerList().getPlayerByName(followTargetName);
@@ -332,6 +363,314 @@ public final class CompanionManager {
         }
     }
 
+    // ---- Inventory, equipment, pickup, drop ----
+
+    private void snapshotInventory() {
+        Inventory inv = companion.getInventory();
+        savedItems = copyAll(inv.items);
+        savedArmor = copyAll(inv.armor);
+        savedOffhand = copyAll(inv.offhand);
+        savedSelected = inv.selected;
+    }
+
+    private void restoreInventory() {
+        if (savedItems == null) {
+            return;
+        }
+        Inventory inv = companion.getInventory();
+        copyInto(savedItems, inv.items);
+        copyInto(savedArmor, inv.armor);
+        copyInto(savedOffhand, inv.offhand);
+        inv.selected = savedSelected;
+    }
+
+    private static java.util.List<ItemStack> copyAll(
+            net.minecraft.core.NonNullList<ItemStack> list) {
+        java.util.List<ItemStack> out = new java.util.ArrayList<>(list.size());
+        for (ItemStack stack : list) {
+            out.add(stack.copy());
+        }
+        return out;
+    }
+
+    private static void copyInto(java.util.List<ItemStack> from,
+                                 net.minecraft.core.NonNullList<ItemStack> to) {
+        for (int i = 0; i < Math.min(from.size(), to.size()); i++) {
+            to.set(i, from.get(i).copy());
+        }
+    }
+
+    /** Picks up item entities within ~1.5 blocks, like a player walking over them. */
+    private void pickupNearby(MinecraftServer server) {
+        if (!config.pickupEnabled) {
+            return;
+        }
+        if (pickupCooldown > 0) {
+            pickupCooldown--;
+            return;
+        }
+        pickupCooldown = 4; // scan every 5 ticks
+        ServerLevel level = companion.serverLevel();
+        AABB box = companion.getBoundingBox().inflate(1.5, 0.5, 1.5);
+        for (ItemEntity entity : level.getEntitiesOfClass(ItemEntity.class, box)) {
+            if (!entity.isAlive() || entity.hasPickUpDelay()) {
+                continue;
+            }
+            if (entity.getOwner() != null && entity.getOwner() != companion) {
+                continue; // freshly dropped by someone else: not ours to grab
+            }
+            ItemStack stack = entity.getItem();
+            if (stack.isEmpty()) {
+                continue;
+            }
+            int before = stack.getCount();
+            ItemStack toAdd = stack.copy();
+            if (!companion.getInventory().add(toAdd)) {
+                continue; // inventory full (or no room for this stack)
+            }
+            int taken = before - toAdd.getCount();
+            if (taken <= 0) {
+                continue;
+            }
+            companion.take(entity, taken);
+            if (toAdd.isEmpty()) {
+                entity.discard();
+            } else {
+                entity.setItem(toAdd);
+            }
+        }
+    }
+
+    /** JSON: inventory slots, armor and hands. Works while despawned too (snapshot). */
+    public synchronized String inventoryJson() {
+        Inventory inv = isSpawned() ? companion.getInventory() : null;
+        StringBuilder sb = new StringBuilder("{\"spawned\":").append(isSpawned());
+        sb.append(",\"items\":[");
+        boolean first = true;
+        for (int i = 0; i < 36; i++) {
+            ItemStack stack = inv != null ? inv.items.get(i)
+                    : (savedItems != null ? savedItems.get(i) : ItemStack.EMPTY);
+            if (stack.isEmpty()) {
+                continue;
+            }
+            if (!first) sb.append(',');
+            first = false;
+            sb.append(stackJson(i, stack));
+        }
+        sb.append("],\"armor\":{");
+        String[] parts = {"feet", "legs", "chest", "head"};
+        for (int i = 0; i < 4; i++) {
+            if (i > 0) sb.append(',');
+            ItemStack stack = inv != null ? inv.armor.get(i)
+                    : (savedArmor != null ? savedArmor.get(i) : ItemStack.EMPTY);
+            sb.append('"').append(parts[i]).append("\":")
+                    .append(stack.isEmpty() ? "null" : stackJson(-1, stack));
+        }
+        ItemStack main = inv != null ? inv.getSelected()
+                : (savedItems != null ? savedItems.get(savedSelected) : ItemStack.EMPTY);
+        ItemStack off = inv != null ? inv.offhand.get(0)
+                : (savedOffhand != null ? savedOffhand.get(0) : ItemStack.EMPTY);
+        sb.append("},\"mainhand\":").append(main.isEmpty() ? "null" : stackJson(-1, main));
+        sb.append(",\"offhand\":").append(off.isEmpty() ? "null" : stackJson(-1, off));
+        sb.append(",\"selected\":").append(inv != null ? inv.selected : savedSelected);
+        return sb.append('}').toString();
+    }
+
+    private static String stackJson(int slot, ItemStack stack) {
+        String id = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+        String name = stack.getHoverName().getString();
+        return "{\"slot\":" + slot + ",\"item\":\"" + id + "\",\"count\":"
+                + stack.getCount() + ",\"name\":\"" + jsonEscape(name) + "\"}";
+    }
+
+    private static String jsonEscape(String s) {
+        return s.replace("\\", "\\\\").replace("\"", "\\\"")
+                .replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t");
+    }
+
+    /**
+     * Equips an inventory stack: armor/clothing goes to its equipment
+     * slot (swapping the worn piece back), anything else is held in the
+     * main hand. Argument is a slot index (0-35) or an item id
+     * (exact "minecraft:diamond_helmet" or a unique substring).
+     */
+    public synchronized String equip(MinecraftServer server, String arg) {
+        if (!isSpawned()) {
+            return "error: companion is not spawned";
+        }
+        Inventory inv = companion.getInventory();
+        int index = resolveSlot(inv, arg);
+        if (index < 0) {
+            return "error: no item matching '" + arg + "' in inventory";
+        }
+        ItemStack stack = inv.items.get(index);
+        Equipable equipable = Equipable.get(stack);
+        EquipmentSlot slot = equipable != null ? equipable.getEquipmentSlot() : null;
+        if (slot != null && slot != EquipmentSlot.MAINHAND && slot != EquipmentSlot.OFFHAND) {
+            ItemStack worn = companion.getItemBySlot(slot).copy();
+            companion.setItemSlot(slot, stack.copy());
+            inv.items.set(index, worn);
+            broadcastEquipment(server);
+            return "ok: equipped " + itemId(stack) + " on " + partName(slot);
+        }
+        // Hold in main hand: swap into the selected hotbar slot.
+        if (index != inv.selected) {
+            ItemStack held = inv.items.get(inv.selected).copy();
+            inv.items.set(inv.selected, stack.copy());
+            inv.items.set(index, held);
+        }
+        broadcastEquipment(server);
+        return "ok: holding " + itemId(inv.getSelected()) + " in mainhand";
+    }
+
+    /** Moves an equipped piece back to the inventory (drops it if full). */
+    public synchronized String unequip(MinecraftServer server, String part) {
+        if (!isSpawned()) {
+            return "error: companion is not spawned";
+        }
+        EquipmentSlot slot = slotForPart(part);
+        if (slot == null) {
+            return "error: unknown part '" + part
+                    + "' (helmet|chest|legs|feet|mainhand|offhand)";
+        }
+        ItemStack stack = companion.getItemBySlot(slot).copy();
+        if (stack.isEmpty()) {
+            return "error: nothing equipped on " + partName(slot);
+        }
+        companion.setItemSlot(slot, ItemStack.EMPTY);
+        ItemStack rest = stack.copy();
+        if (!companion.getInventory().add(rest) || !rest.isEmpty()) {
+            dropStack(rest);
+        }
+        broadcastEquipment(server);
+        return "ok: unequipped " + itemId(stack) + " from " + partName(slot);
+    }
+
+    /** Drops count items (default: whole stack) from an inventory slot or equipped part. */
+    public synchronized String drop(MinecraftServer server, String arg, int count) {
+        if (!isSpawned()) {
+            return "error: companion is not spawned";
+        }
+        EquipmentSlot slot = slotForPart(arg);
+        ItemStack stack;
+        if (slot != null) {
+            stack = companion.getItemBySlot(slot);
+            if (stack.isEmpty()) {
+                return "error: nothing equipped on " + partName(slot);
+            }
+            int n = count > 0 ? Math.min(count, stack.getCount()) : stack.getCount();
+            ItemStack dropped = stack.split(n);
+            companion.setItemSlot(slot, stack);
+            dropStack(dropped);
+            broadcastEquipment(server);
+            return "ok: dropped " + n + "x " + itemId(dropped);
+        }
+        Inventory inv = companion.getInventory();
+        int index = resolveSlot(inv, arg);
+        if (index < 0) {
+            return "error: no item matching '" + arg + "' in inventory";
+        }
+        stack = inv.items.get(index);
+        int n = count > 0 ? Math.min(count, stack.getCount()) : stack.getCount();
+        ItemStack dropped = stack.split(n);
+        if (stack.isEmpty()) {
+            inv.items.set(index, ItemStack.EMPTY);
+        }
+        dropStack(dropped);
+        broadcastEquipment(server);
+        return "ok: dropped " + n + "x " + itemId(dropped);
+    }
+
+    private void dropStack(ItemStack stack) {
+        if (stack.isEmpty()) {
+            return;
+        }
+        Vec3 look = companion.getLookAngle();
+        Vec3 pos = companion.position().add(look.x * 0.8, 0.5, look.z * 0.8);
+        ItemEntity entity = new ItemEntity(companion.serverLevel(),
+                pos.x, pos.y, pos.z, stack.copy());
+        entity.setDeltaMovement(look.x * 0.25, 0.2, look.z * 0.25);
+        entity.setPickUpDelay(40); // don't instantly re-pick our own drop
+        entity.setThrower(companion);
+        companion.serverLevel().addFreshEntity(entity);
+    }
+
+    private int resolveSlot(Inventory inv, String arg) {
+        if (arg == null || arg.isBlank()) {
+            return -1;
+        }
+        String a = arg.strip().toLowerCase(java.util.Locale.ROOT);
+        try {
+            int index = Integer.parseInt(a);
+            return index >= 0 && index < 36 && !inv.items.get(index).isEmpty()
+                    ? index : -1;
+        } catch (NumberFormatException notANumber) {
+            // fall through to item-id matching
+        }
+        int substringMatch = -1;
+        for (int i = 0; i < 36; i++) {
+            ItemStack stack = inv.items.get(i);
+            if (stack.isEmpty()) {
+                continue;
+            }
+            String id = itemId(stack);
+            if (id.equals(a) || id.equals("minecraft:" + a)) {
+                return i;
+            }
+            if (substringMatch < 0 && id.contains(a)) {
+                substringMatch = i;
+            }
+        }
+        return substringMatch;
+    }
+
+    private static String itemId(ItemStack stack) {
+        return BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+    }
+
+    private static EquipmentSlot slotForPart(String part) {
+        if (part == null) {
+            return null;
+        }
+        return switch (part.strip().toLowerCase(java.util.Locale.ROOT)) {
+            case "helmet", "head" -> EquipmentSlot.HEAD;
+            case "chest", "chestplate" -> EquipmentSlot.CHEST;
+            case "legs", "leggings" -> EquipmentSlot.LEGS;
+            case "feet", "boots" -> EquipmentSlot.FEET;
+            case "mainhand", "hand" -> EquipmentSlot.MAINHAND;
+            case "offhand" -> EquipmentSlot.OFFHAND;
+            default -> null;
+        };
+    }
+
+    private static String partName(EquipmentSlot slot) {
+        return switch (slot) {
+            case HEAD -> "helmet";
+            case CHEST -> "chest";
+            case LEGS -> "legs";
+            case FEET -> "feet";
+            case MAINHAND -> "mainhand";
+            case OFFHAND -> "offhand";
+            default -> slot.getName();
+        };
+    }
+
+    /** Sends current equipment to every online player so clothing renders. */
+    private void broadcastEquipment(MinecraftServer server) {
+        if (server == null || !isSpawned()) {
+            return;
+        }
+        java.util.List<Pair<EquipmentSlot, ItemStack>> equipment = new java.util.ArrayList<>();
+        for (EquipmentSlot slot : EquipmentSlot.values()) {
+            if (slot == EquipmentSlot.BODY) {
+                continue;
+            }
+            equipment.add(Pair.of(slot, companion.getItemBySlot(slot).copy()));
+        }
+        server.getPlayerList().broadcastAll(
+                new ClientboundSetEquipmentPacket(companion.getId(), equipment));
+    }
+
     /**
      * Player-info BEFORE adding the entity: the tracker may emit the
      * add-entity packet during addFreshEntity, and if it reaches the
@@ -360,6 +699,14 @@ public final class CompanionManager {
         if (isSpawned()) {
             player.connection.send(
                     ClientboundPlayerInfoUpdatePacket.createPlayerInitializing(List.of(companion)));
+            java.util.List<Pair<EquipmentSlot, ItemStack>> equipment = new java.util.ArrayList<>();
+            for (EquipmentSlot slot : EquipmentSlot.values()) {
+                if (slot != EquipmentSlot.BODY) {
+                    equipment.add(Pair.of(slot, companion.getItemBySlot(slot).copy()));
+                }
+            }
+            player.connection.send(
+                    new ClientboundSetEquipmentPacket(companion.getId(), equipment));
         }
     }
 

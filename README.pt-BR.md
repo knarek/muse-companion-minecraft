@@ -7,8 +7,9 @@ mundo de Minecraft como um personagem companheiro**. O companheiro é um
 FakePlayer: parece e se move como um jogador comum, segue você e fala no
 chat — mas é controlado de fora do jogo, por uma pequena ponte HTTP que
 escuta só em `127.0.0.1`. Seu agente spawna do seu lado, lê o que você
-escreve no chat do jogo e responde lá. Sem mod no cliente, sem conta extra
-de Minecraft.
+escreve no chat do jogo e responde lá. Ele tem um inventário de verdade:
+coleta itens, veste armadura e roupas visivelmente, segura coisas e
+larga quando pedem. Sem mod no cliente, sem conta extra de Minecraft.
 
 ## Requisitos
 
@@ -48,6 +49,7 @@ servidor, e clientes sem ele entram normalmente.
 | `skin.value` | *(vazio)* | Valor opcional da propriedade `textures` assinada pela Mojang, para skin customizada. |
 | `skin.signature` | *(vazio)* | Assinatura do `skin.value`. Os dois ou nenhum; vazio = skin padrão. |
 | `pathfinding.enabled` | `true` | Pathfinding A* ao seguir. `false` = seguir em linha reta (legado). |
+| `pickup.enabled` | `true` | Coletar itens no chão a até ~1,5 bloco. |
 
 Para uma skin customizada, gere uma propriedade `textures` assinada para o
 PNG da sua skin com um serviço como o [MineSkin](https://mineskin.org) e
@@ -64,6 +66,10 @@ Exigem permissão de operador:
 /muse say <texto>       fala no chat como <Nome> texto
 /muse despawn           remove o companheiro
 /muse status            spawnado/despawnado, posição, alvo
+/muse inventory         itens, armadura e mãos (JSON)
+/muse equip <slot-ou-item>    veste armadura/roupa ou segura um item
+/muse unequip <parte>   helmet|chest|legs|feet|mainhand|offhand
+/muse drop <slot-ou-item> [quantidade]
 ```
 
 ## API da ponte
@@ -81,6 +87,10 @@ ausente → `401`.
 | POST | `/say` | Fala no chat; o corpo da requisição é o texto |
 | POST | `/despawn` | Remove o companheiro |
 | GET | `/chat?since=<id>` | JSON: mensagens de chat de jogadores com id maior que `since` |
+| GET | `/inventory` | JSON: `items` (slot, id do item, quantidade, nome), `armor`, `mainhand`, `offhand` |
+| POST | `/equip?item=<slot-ou-item>` | Veste armadura/roupa no slot certo (trocando a peça atual de volta), ou segura qualquer outra coisa na mão principal |
+| POST | `/unequip?part=<parte>` | Move helmet/chest/legs/feet/mainhand/offhand de volta ao inventário |
+| POST | `/drop?item=<slot-ou-item-ou-parte>&count=<n>` | Larga itens na frente do companheiro |
 
 O `/chat` retorna `{"latest": <id>, "messages": [{"id", "ts", "player",
 "text"}, ...]}` — as últimas 100 mensagens de chat de jogadores reais,
@@ -94,6 +104,10 @@ guardadas só em memória. A fala do próprio companheiro nunca ecoa nele.
 ./muse_mc.py say "Oi Steve, cheguei!"
 ./muse_mc.py chat          # só mensagens desde a última chamada
 ./muse_mc.py chat --all    # últimas 100 mensagens
+./muse_mc.py inventory
+./muse_mc.py equip minecraft:diamond_helmet
+./muse_mc.py unequip helmet
+./muse_mc.py drop minecraft:dirt 10
 ./muse_mc.py despawn
 ```
 
@@ -144,10 +158,17 @@ inatividade e o espelho da conversa do jogo numa conversa paralela.
 - **Não carrega chunks**: o companheiro não mantém chunks carregados e não
   é um membro de verdade do `PlayerList` (sem player data nem
   advancements).
-- **Despawna no restart do servidor**; spawne de novo quando for jogar.
+- **Despawna no restart do servidor**; spawne de novo quando for jogar. O
+  inventário sobrevive a despawn/respawn na mesma execução do servidor,
+  mas **não é salvo em disco** — os itens se perdem no restart, e
+  despawnar não larga os itens.
 - **Aparece na lista do Tab** enquanto spawnado, como um fake player do
   Carpet.
-- Não coleta itens, não luta e não interage com blocos (ainda).
+- O raio de coleta é pequeno (~1,5 bloco) e ele ignora itens recém-largados
+  por outra pessoa, mas pode pegar um drop que era pra você se estiver em
+  cima dele. Use `pickup.enabled=false` se isso incomodar. Sem slots de
+  Curios/trinkets.
+- Não luta e não interage com blocos (ainda).
 - A fala é uma mensagem de sistema (`<Nome> texto`), não chat de jogador
   de verdade.
 

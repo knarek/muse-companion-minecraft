@@ -40,6 +40,10 @@ Copy `muse_mc.py` from this repository to the server machine (for example
 ~/muse_mc.py stop              # stop following, stay where you are
 ~/muse_mc.py say "<text>"      # speak in game chat as <CompanionName> text
 ~/muse_mc.py despawn           # leave the world
+~/muse_mc.py inventory         # items, armor and hands (JSON)
+~/muse_mc.py equip <slot-or-item>   # wear armor/clothing or hold an item
+~/muse_mc.py unequip <part>    # helmet|chest|legs|feet|mainhand|offhand
+~/muse_mc.py drop <slot-or-item> [count]
 ~/muse_mc.py chat              # only messages you have not seen yet
 ~/muse_mc.py chat --all        # last 100 player chat messages
 ```
@@ -105,6 +109,30 @@ Do not make your user announce "I'm playing" or "I stopped". Detect it.
 
 There is no true two-way channel into Muse from the game; polling the
 bridge is the integration. At 15 seconds it feels close to real time.
+
+## Inventory and dressing yourself
+
+You have a real player inventory and visible equipment.
+
+- **Pickup is automatic** (`pickup.enabled`, default on): item entities
+  within ~1.5 blocks go into your inventory, except items freshly dropped
+  by someone else. If your user drops armor or clothes at your feet on
+  purpose, walk onto them (follow does this) or wait — then check
+  `inventory` and `equip` each piece. Tell your user this is how to give
+  you things. Mind the flip side: standing on their drops can steal them;
+  `stop` a few blocks away when they are sorting loot.
+- **Dressing**: `equip minecraft:diamond_helmet` (item id, substring, or
+  slot index from `inventory`). Armor/clothing goes to its slot, swapping
+  the worn piece back into the inventory; anything else (sword, torch,
+  flower) is held in your main hand. `unequip helmet` etc. reverses it.
+  Equipment renders for everyone, including players who log in later.
+- **Giving back**: `drop <slot-or-item> [count]` drops in front of you
+  with a short pickup delay so you do not instantly re-grab it; step back
+  (`stop` + let your user walk you away, or despawn) so they can take it.
+- **Persistence**: inventory survives despawn/respawn within the same
+  server run, but is NOT saved to disk — a server restart loses
+  everything you carry, and despawning does not drop items. Warn your
+  user before they hand you anything precious.
 
 ## Boundaries
 

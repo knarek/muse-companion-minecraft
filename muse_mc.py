@@ -8,6 +8,10 @@ Usage:
   muse_mc.py stop
   muse_mc.py say <text...>
   muse_mc.py despawn
+  muse_mc.py inventory     list items, armor and hands (JSON)
+  muse_mc.py equip <slot-or-item>   wear armor/clothing or hold an item
+  muse_mc.py unequip <helmet|chest|legs|feet|mainhand|offhand>
+  muse_mc.py drop <slot-or-item> [count]
   muse_mc.py chat [--all]   new in-game chat messages (remembers the last
                             id in ~/.muse-mc-chat-state; --all shows the
                             last 100 without filtering)
@@ -101,6 +105,23 @@ def main() -> None:
         print(call("/say", " ".join(args).encode()))
     elif cmd in ("stop", "despawn"):
         print(call(f"/{cmd}", b""))
+    elif cmd == "inventory":
+        print(call("/inventory"))
+    elif cmd == "equip":
+        if not args:
+            sys.exit("usage: muse_mc.py equip <slot-or-item>")
+        print(call(f"/equip?item={urllib.parse.quote(args[0])}", b""))
+    elif cmd == "unequip":
+        if not args:
+            sys.exit("usage: muse_mc.py unequip <part>")
+        print(call(f"/unequip?part={urllib.parse.quote(args[0])}", b""))
+    elif cmd == "drop":
+        if not args:
+            sys.exit("usage: muse_mc.py drop <slot-or-item> [count]")
+        q = f"/drop?item={urllib.parse.quote(args[0])}"
+        if len(args) > 1:
+            q += f"&count={urllib.parse.quote(args[1])}"
+        print(call(q, b""))
     elif cmd == "chat":
         cmd_chat("--all" in args)
     else:
