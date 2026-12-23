@@ -51,6 +51,7 @@ server-only, and clients without it can join normally.
 | `skin.signature` | *(empty)* | Signature for `skin.value`. Both or neither; empty = default skin. |
 | `pathfinding.enabled` | `true` | A* pathfinding when following. `false` = legacy straight-line following. |
 | `pickup.enabled` | `true` | Pick up item entities within ~2 blocks; items thrown by a player are picked up after a ~2s grace period. |
+| `inventory.persist` | `true` | Save the inventory to `<world>/musecompanion-inventory.nbt` so it survives server restarts. `false` = memory only. |
 
 For a custom skin, generate a signed textures property for your skin PNG
 with a service such as [MineSkin](https://mineskin.org) and paste both
@@ -157,9 +158,11 @@ and mirroring the in-game conversation to a side chat.
 - **No chunk loading**: the companion does not keep chunks loaded and is
   not a real `PlayerList` member (no player data or advancements).
 - **Despawns on server restart**; spawn it again when you play. Its
-  inventory survives despawn/respawn within the same server run, but is
-  **not saved to disk** — items are lost on restart, and despawning does
-  not drop them.
+  inventory (items, armor, hands, selected slot — including
+  enchantments and custom names) is saved to
+  `<world>/musecompanion-inventory.nbt` on every change and restored
+  on the next start, so it survives restarts; despawning never drops
+  items. Set `inventory.persist=false` for memory-only behavior.
 - It **appears in the Tab list** while spawned, like a Carpet fake player.
 - Pickup radius is small (~2 blocks). Items thrown by a player are
   picked up after a ~2 second grace period — that is how you gift it

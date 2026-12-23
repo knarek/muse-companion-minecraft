@@ -50,6 +50,7 @@ servidor, e clientes sem ele entram normalmente.
 | `skin.signature` | *(vazio)* | Assinatura do `skin.value`. Os dois ou nenhum; vazio = skin padrão. |
 | `pathfinding.enabled` | `true` | Pathfinding A* ao seguir. `false` = seguir em linha reta (legado). |
 | `pickup.enabled` | `true` | Coletar itens no chão a até ~2 blocos; itens jogados por um jogador são coletados após ~2s de graça. |
+| `inventory.persist` | `true` | Salvar o inventário em `<world>/musecompanion-inventory.nbt` para sobreviver a restarts do servidor. `false` = só em memória. |
 
 Para uma skin customizada, gere uma propriedade `textures` assinada para o
 PNG da sua skin com um serviço como o [MineSkin](https://mineskin.org) e
@@ -159,9 +160,12 @@ inatividade e o espelho da conversa do jogo numa conversa paralela.
   é um membro de verdade do `PlayerList` (sem player data nem
   advancements).
 - **Despawna no restart do servidor**; spawne de novo quando for jogar. O
-  inventário sobrevive a despawn/respawn na mesma execução do servidor,
-  mas **não é salvo em disco** — os itens se perdem no restart, e
-  despawnar não larga os itens.
+  inventário (itens, armadura, mãos, slot selecionado — incluindo
+  encantamentos e nomes customizados) é salvo em
+  `<world>/musecompanion-inventory.nbt` a cada mudança e restaurado na
+  próxima subida, sobrevivendo a restarts; despawnar nunca larga os
+  itens. Use `inventory.persist=false` para o comportamento só em
+  memória.
 - **Aparece na lista do Tab** enquanto spawnado, como um fake player do
   Carpet.
 - O raio de coleta é pequeno (~2 blocos). Itens jogados por um jogador

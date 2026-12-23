@@ -62,8 +62,10 @@ public final class MuseCompanion {
             return;
         }
         companion = new CompanionManager(config);
+        companion.loadPersistedInventory(server);
         bridge = new BridgeServer(server, companion, chatLog, config, LOGGER);
         bridge.start();
+        LOGGER.info("muse-companion-minecraft started");
     }
 
     private void onServerStopping(ServerStoppingEvent event) {
@@ -72,7 +74,8 @@ public final class MuseCompanion {
             bridge = null;
         }
         if (companion != null) {
-            companion.despawn(server);
+            companion.despawn(server); // snapshots + persists inventory
+            companion.savePersistedInventory(server);
         }
     }
 

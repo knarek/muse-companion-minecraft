@@ -1,8 +1,15 @@
 package com.koshnarek.musecompanion;
 
 import com.mojang.authlib.GameProfile;
+import com.mojang.logging.LogUtils;
 import com.mojang.datafixers.util.Pair;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtAccounter;
+import net.minecraft.nbt.NbtIo;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundSetEquipmentPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoRemovePacket;
@@ -16,10 +23,14 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.Equipable;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.util.FakePlayer;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -48,14 +59,19 @@ import java.util.UUID;
  * nearby item entities (pickup.enabled), can wear armor / hold items
  * visibly (equipment packets broadcast on every change), and drop
  * items. The inventory is snapshotted on despawn and restored on the
- * next spawn within the same server run; it is NOT saved to disk, so
- * items are lost on server restart (despawn does not drop them).
+ * next spawn. With inventory.persist=true (default) the snapshot is
+ * also saved as NBT to <world>/musecompanion-inventory.nbt on every
+ * change, on despawn and on server stopping, and loaded back on
+ * server start, so items (with enchantments, custom names and other
+ * components) survive restarts. Despawn never drops items.
  *
  * Known limitations:
  * - Does not open doors, climb ladders, fight, or interact with blocks.
- * - Despawns on server restart; inventory does not survive it.
+ * - Despawns on server restart; spawn it again when you play.
  */
 public final class CompanionManager {
+    private static final org.slf4j.Logger LOGGER = LogUtils.getLogger();
+
     private final CompanionConfig config;
     private final UUID profileId;
 
@@ -78,6 +94,7 @@ public final class CompanionManager {
     private java.util.List<ItemStack> savedOffhand;
     private int savedSelected;
     private int pickupCooldown;
+    private Path inventoryFile;
 
     public CompanionManager(CompanionConfig config) {
         this.config = config;
@@ -181,9 +198,11 @@ public final class CompanionManager {
     public synchronized String despawn(MinecraftServer server) {
         if (!isSpawned()) {
             companion = null;
+            savePersistedInventory(server);
             return "ok: already despawned";
         }
         snapshotInventory();
+        savePersistedInventory(server);
         companion.discard();
         companion = null;
         if (server != null) {
@@ -384,6 +403,130 @@ public final class CompanionManager {
         inv.selected = savedSelected;
     }
 
+    // ---- Inventory persistence (NBT in the world folder) ----
+
+    /**
+     * Loads the persisted inventory snapshot from
+     * <world>/musecompanion-inventory.nbt. Called once on server start,
+     * before the bridge answers, so /inventory while despawned and the
+     * first spawn already reflect the restored items. Missing file =
+     * empty inventory; corrupt file or unknown item ids are logged and
+     * skipped, never fatal.
+     */
+    public synchronized void loadPersistedInventory(MinecraftServer server) {
+        inventoryFile = server.getWorldPath(LevelResource.ROOT)
+                .resolve("musecompanion-inventory.nbt");
+        if (!config.inventoryPersist || !Files.exists(inventoryFile)) {
+            return;
+        }
+        try {
+            CompoundTag root = NbtIo.readCompressed(inventoryFile, NbtAccounter.unlimitedHeap());
+            HolderLookup.Provider registries = server.registryAccess();
+            savedItems = emptySlots(36);
+            savedArmor = emptySlots(4);
+            savedOffhand = emptySlots(1);
+            readSlots(root.getList("items", Tag.TAG_COMPOUND), savedItems, registries);
+            readSlots(root.getList("armor", Tag.TAG_COMPOUND), savedArmor, registries);
+            readSlots(root.getList("offhand", Tag.TAG_COMPOUND), savedOffhand, registries);
+            savedSelected = Math.max(0, Math.min(8, root.getInt("selected")));
+            LOGGER.info("[MuseCompanion] Restored companion inventory from {}",
+                    inventoryFile.getFileName());
+        } catch (Exception e) {
+            LOGGER.warn("[MuseCompanion] Could not load {}, starting with empty inventory: {}",
+                    inventoryFile, e.toString());
+            savedItems = null;
+            savedArmor = null;
+            savedOffhand = null;
+            savedSelected = 0;
+        }
+    }
+
+    /**
+     * Saves the current inventory (live if spawned, snapshot otherwise)
+     * as NBT, atomically via temp file + rename. No-op when
+     * inventory.persist=false or before the world path is known.
+     */
+    public synchronized void savePersistedInventory(MinecraftServer server) {
+        if (!config.inventoryPersist || server == null) {
+            return;
+        }
+        if (inventoryFile == null) {
+            inventoryFile = server.getWorldPath(LevelResource.ROOT)
+                    .resolve("musecompanion-inventory.nbt");
+        }
+        if (isSpawned()) {
+            snapshotInventory();
+        }
+        if (savedItems == null) {
+            return; // nothing ever held; do not create an empty file
+        }
+        try {
+            HolderLookup.Provider registries = server.registryAccess();
+            CompoundTag root = new CompoundTag();
+            root.putInt("version", 1);
+            root.putInt("selected", savedSelected);
+            root.put("items", writeSlots(savedItems, registries));
+            root.put("armor", writeSlots(savedArmor, registries));
+            root.put("offhand", writeSlots(savedOffhand, registries));
+            Path tmp = inventoryFile.resolveSibling(inventoryFile.getFileName() + ".tmp");
+            NbtIo.writeCompressed(root, tmp);
+            try {
+                Files.move(tmp, inventoryFile,
+                        StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+                Files.move(tmp, inventoryFile, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (Exception e) {
+            LOGGER.warn("[MuseCompanion] Could not save {}: {}", inventoryFile, e.toString());
+        }
+    }
+
+    private static java.util.List<ItemStack> emptySlots(int size) {
+        java.util.List<ItemStack> out = new java.util.ArrayList<>(size);
+        for (int i = 0; i < size; i++) {
+            out.add(ItemStack.EMPTY);
+        }
+        return out;
+    }
+
+    private static ListTag writeSlots(java.util.List<ItemStack> slots,
+                                      HolderLookup.Provider registries) {
+        ListTag list = new ListTag();
+        if (slots == null) {
+            return list;
+        }
+        for (int i = 0; i < slots.size(); i++) {
+            ItemStack stack = slots.get(i);
+            if (stack == null || stack.isEmpty()) {
+                continue;
+            }
+            CompoundTag entry = new CompoundTag();
+            entry.putInt("slot", i);
+            entry.put("item", stack.save(registries));
+            list.add(entry);
+        }
+        return list;
+    }
+
+    private static void readSlots(ListTag list, java.util.List<ItemStack> slots,
+                                  HolderLookup.Provider registries) {
+        for (int i = 0; i < list.size(); i++) {
+            CompoundTag entry = list.getCompound(i);
+            int slot = entry.getInt("slot");
+            if (slot < 0 || slot >= slots.size() || !entry.contains("item", Tag.TAG_COMPOUND)) {
+                continue;
+            }
+            CompoundTag itemTag = entry.getCompound("item");
+            ItemStack stack = ItemStack.parseOptional(registries, itemTag);
+            if (stack.isEmpty()) {
+                LOGGER.warn("[MuseCompanion] Skipping unknown persisted item '{}'",
+                        itemTag.getString("id"));
+                continue;
+            }
+            slots.set(slot, stack);
+        }
+    }
+
     private static java.util.List<ItemStack> copyAll(
             net.minecraft.core.NonNullList<ItemStack> list) {
         java.util.List<ItemStack> out = new java.util.ArrayList<>(list.size());
@@ -411,6 +554,7 @@ public final class CompanionManager {
         }
         pickupCooldown = 4; // scan every 5 ticks
         ServerLevel level = companion.serverLevel();
+        boolean pickedUp = false;
         AABB box = companion.getBoundingBox().inflate(2.0, 0.5, 2.0);
         for (ItemEntity entity : level.getEntitiesOfClass(ItemEntity.class, box)) {
             if (!entity.isAlive() || entity.hasPickUpDelay()) {
@@ -438,11 +582,15 @@ public final class CompanionManager {
                 continue;
             }
             companion.take(entity, taken);
+            pickedUp = true;
             if (toAdd.isEmpty()) {
                 entity.discard();
             } else {
                 entity.setItem(toAdd);
             }
+        }
+        if (pickedUp) {
+            savePersistedInventory(server);
         }
     }
 
@@ -516,6 +664,7 @@ public final class CompanionManager {
             companion.setItemSlot(slot, stack.copy());
             inv.items.set(index, worn);
             broadcastEquipment(server);
+            savePersistedInventory(server);
             return "ok: equipped " + itemId(stack) + " on " + partName(slot);
         }
         // Hold in main hand: swap into the selected hotbar slot.
@@ -525,6 +674,7 @@ public final class CompanionManager {
             inv.items.set(index, held);
         }
         broadcastEquipment(server);
+        savePersistedInventory(server);
         return "ok: holding " + itemId(inv.getSelected()) + " in mainhand";
     }
 
@@ -548,6 +698,7 @@ public final class CompanionManager {
             dropStack(rest);
         }
         broadcastEquipment(server);
+        savePersistedInventory(server);
         return "ok: unequipped " + itemId(stack) + " from " + partName(slot);
     }
 
@@ -568,6 +719,7 @@ public final class CompanionManager {
             companion.setItemSlot(slot, stack);
             dropStack(dropped);
             broadcastEquipment(server);
+            savePersistedInventory(server);
             return "ok: dropped " + n + "x " + itemId(dropped);
         }
         Inventory inv = companion.getInventory();
@@ -583,6 +735,7 @@ public final class CompanionManager {
         }
         dropStack(dropped);
         broadcastEquipment(server);
+        savePersistedInventory(server);
         return "ok: dropped " + n + "x " + itemId(dropped);
     }
 

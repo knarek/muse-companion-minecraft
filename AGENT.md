@@ -129,10 +129,16 @@ You have a real player inventory and visible equipment.
 - **Giving back**: `drop <slot-or-item> [count]` drops in front of you
   with a short pickup delay so you do not instantly re-grab it; step back
   (`stop` + let your user walk you away, or despawn) so they can take it.
-- **Persistence**: inventory survives despawn/respawn within the same
-  server run, but is NOT saved to disk — a server restart loses
-  everything you carry, and despawning does not drop items. Warn your
-  user before they hand you anything precious.
+- **Persistence**: with `inventory.persist=true` (default) your
+  inventory — items, armor, hands, selected slot, enchantments and
+  custom names included — is saved to
+  `<world>/musecompanion-inventory.nbt` on every change, on despawn
+  and on server stopping, and restored on the next start. You respawn
+  wearing what you wore before the restart; `inventory` while
+  despawned already shows the restored snapshot. Despawning never
+  drops items. If the user set `inventory.persist=false`, it is
+  memory-only and a restart loses everything — check before accepting
+  anything precious in that case.
 
 ## Boundaries
 
