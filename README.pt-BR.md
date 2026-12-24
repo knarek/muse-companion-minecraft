@@ -88,6 +88,7 @@ ausente → `401`.
 | POST | `/say` | Fala no chat; o corpo da requisição é o texto |
 | POST | `/despawn` | Remove o companheiro |
 | GET | `/chat?since=<id>` | JSON: mensagens de chat de jogadores com id maior que `since` |
+| GET | `/events?since=<id\|now>` | Stream ao vivo (Server-Sent Events) de eventos `chat`, `join`, `leave`, `companion_spawn` e `companion_despawn` |
 | GET | `/inventory` | JSON: `items` (slot, id do item, quantidade, nome), `armor`, `mainhand`, `offhand` |
 | POST | `/equip?item=<slot-ou-item>` | Veste armadura/roupa no slot certo (trocando a peça atual de volta), ou segura qualquer outra coisa na mão principal |
 | POST | `/unequip?part=<parte>` | Move helmet/chest/legs/feet/mainhand/offhand de volta ao inventário |
@@ -97,6 +98,33 @@ O `/chat` retorna `{"latest": <id>, "messages": [{"id", "ts", "player",
 "text"}, ...]}` — as últimas 100 mensagens de chat de jogadores reais,
 guardadas só em memória. A fala do próprio companheiro nunca ecoa nele.
 
+O `/events` mantém a conexão aberta e empurra cada evento na hora em que
+acontece, sem polling e sem ler o log do servidor. Ele começa com
+`event: hello` (`{"session", "latest", "resync", "online": ["Steve", ...]}`,
+para quem conecta no meio da sessão saber quem já está dentro) e segue assim:
+
+```
+id: 43
+event: chat
+data: {"session":"4dd3ce18","id":43,"ts":1766500004000,"type":"chat","player":"Steve","text":"oi Muse"}
+```
+
+`join` e `leave` trazem só `player`; `companion_spawn` e
+`companion_despawn` trazem o nome do companheiro em `player`. Quem ainda
+está online quando o servidor para recebe um `leave` antes de o stream
+fechar.
+
+**Cursor = `(session, id)`.** Os ids são uma sequência única para todos os
+tipos e recomeçam em 1 a cada boot do servidor; `session` é um id aleatório
+por boot. O id sozinho é ambíguo entre restarts (a nova execução pode já
+ter passado do id antigo), o par não é. Reconecte com
+`?since=<id>&session=<session>` (ou o header `Last-Event-ID`): a mesma
+sessão retoma sem perder nada; uma sessão diferente responde
+`hello.resync = true` e repete a nova execução desde o primeiro evento.
+`?since=now` recebe só o que acontecer daqui para a frente. Os últimos 200
+eventos ficam em memória. Um comentário `: ping` sai a cada 15 segundos, e
+no máximo 4 streams podem ficar abertos ao mesmo tempo.
+
 ## O cliente `muse_mc.py`
 
 ```sh
@@ -105,6 +133,10 @@ guardadas só em memória. A fala do próprio companheiro nunca ecoa nele.
 ./muse_mc.py say "Oi Steve, cheguei!"
 ./muse_mc.py chat          # só mensagens desde a última chamada
 ./muse_mc.py chat --all    # últimas 100 mensagens
+./muse_mc.py events        # JSON ao vivo: chat/join/leave/companion_*
+./muse_mc.py events --state ~/.muse-events --once --timeout 30
+                           # para hooks: espera até 30s, imprime o que
+                           # chegou e sai; o cursor fica no arquivo de estado
 ./muse_mc.py inventory
 ./muse_mc.py equip minecraft:diamond_helmet
 ./muse_mc.py unequip helmet

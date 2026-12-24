@@ -3,6 +3,7 @@ package com.koshnarek.musecompanion;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
 import org.slf4j.Logger;
 
 import java.io.IOException;
@@ -15,6 +16,7 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * HTTP control bridge, ONLY on 127.0.0.1, token required.
@@ -30,6 +32,11 @@ import java.util.concurrent.TimeUnit;
  *   POST /say            (body = text)
  *   POST /despawn
  *   GET  /chat?since=<id>  (JSON: player chat messages after the id)
+ *   GET  /events?since=<id|now>&session=<s>  (SSE stream: chat, join,
+ *                          leave, companion_spawn, companion_despawn;
+ *                          resumes from the Last-Event-ID header or
+ *                          ?since=; a session that is not the current
+ *                          one replays from the start, see hello.resync)
  *   GET  /inventory        (JSON: items, armor, hands)
  *   POST /equip?item=<slot index or item id>
  *   POST /unequip?part=helmet|chest|legs|feet|mainhand|offhand
@@ -42,15 +49,21 @@ public final class BridgeServer {
     private final MinecraftServer server;
     private final CompanionManager companion;
     private final ChatLog chatLog;
+    private final EventLog events;
     private final CompanionConfig config;
     private final Logger log;
+    private final AtomicInteger streams = new AtomicInteger();
     private HttpServer http;
 
+    private static final int MAX_STREAMS = 4;
+    private static final int HEARTBEAT_SECONDS = 15;
+
     public BridgeServer(MinecraftServer server, CompanionManager companion,
-                        ChatLog chatLog, CompanionConfig config, Logger log) {
+                        ChatLog chatLog, EventLog events, CompanionConfig config, Logger log) {
         this.server = server;
         this.companion = companion;
         this.chatLog = chatLog;
+        this.events = events;
         this.config = config;
         this.log = log;
     }
@@ -59,7 +72,8 @@ public final class BridgeServer {
         try {
             http = HttpServer.create(new InetSocketAddress("127.0.0.1", config.port), 0);
             http.createContext("/", this::handle);
-            http.setExecutor(Executors.newSingleThreadExecutor(r -> {
+            // A pool, not a single thread: an open /events stream holds its thread.
+            http.setExecutor(Executors.newCachedThreadPool(r -> {
                 Thread t = new Thread(r, "muse-bridge");
                 t.setDaemon(true);
                 return t;
@@ -74,7 +88,8 @@ public final class BridgeServer {
 
     public void stop() {
         if (http != null) {
-            http.stop(0);
+            // Short grace so /events streams can flush their last events.
+            http.stop(1);
             http = null;
         }
     }
@@ -96,6 +111,10 @@ public final class BridgeServer {
                     since = 0;
                 }
                 respond(ex, 200, chatLog.toJson(since), "application/json; charset=utf-8");
+                return;
+            }
+            if ("/events".equals(path)) {
+                streamEvents(ex, q);
                 return;
             }
             String body = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
@@ -128,6 +147,91 @@ public final class BridgeServer {
         } catch (Exception e) {
             log.error("[MuseCompanion] HTTP bridge error", e);
             respond(ex, 500, "error: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Server-Sent Events: holds the connection open and writes one event
+     * per game event, with a ": ping" comment every 15s to detect dead
+     * clients. Starts with an "event: hello" carrying the boot's session
+     * id, the latest id, whether the caller's session was stale (resync)
+     * and the players online now, so a listener that connects
+     * mid-session knows who is already there.
+     */
+    private void streamEvents(HttpExchange ex, Map<String, String> q) throws IOException {
+        if (streams.incrementAndGet() > MAX_STREAMS) {
+            streams.decrementAndGet();
+            respond(ex, 429, "error: too many event streams");
+            return;
+        }
+        EventLog.Subscription sub = null;
+        try {
+            String last = ex.getRequestHeaders().getFirst("Last-Event-ID");
+            String rawSince = last != null ? last : q.getOrDefault("since", "0");
+            long since = "now".equals(rawSince.strip()) ? events.latestId() : parseLong(rawSince);
+            // The caller's cursor came from another boot: its ids mean nothing
+            // here, so replay this boot's history from the start.
+            String callerSession = q.getOrDefault("session", "").strip();
+            boolean resync = !callerSession.isEmpty() && !callerSession.equals(events.session());
+            if (resync && !"now".equals(rawSince.strip())) {
+                since = 0;
+            }
+            // Subscribe first, then ask who is online: a join in between is
+            // duplicated at worst, never lost.
+            sub = events.subscribe(since);
+            String online = onServer(() -> {
+                StringBuilder sb = new StringBuilder("[");
+                for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+                    if (sb.length() > 1) {
+                        sb.append(',');
+                    }
+                    sb.append(ChatLog.jsonString(p.getGameProfile().getName()));
+                }
+                return sb.append(']').toString();
+            });
+            ex.getResponseHeaders().set("Content-Type", "text/event-stream; charset=utf-8");
+            ex.getResponseHeaders().set("Cache-Control", "no-cache");
+            ex.sendResponseHeaders(200, 0); // chunked
+            OutputStream out = ex.getResponseBody();
+            write(out, "event: hello\ndata: {\"session\":"
+                    + ChatLog.jsonString(events.session())
+                    + ",\"latest\":" + events.latestId()
+                    + ",\"resync\":" + resync
+                    + ",\"online\":" + online + "}\n\n");
+            while (!sub.dropped()) {
+                EventLog.Event e = sub.poll(HEARTBEAT_SECONDS, TimeUnit.SECONDS);
+                if (e == EventLog.END) {
+                    break;
+                }
+                write(out, e == null ? ": ping\n\n"
+                        : "id: " + e.id() + "\nevent: " + e.type()
+                                + "\ndata: " + e.toJson() + "\n\n");
+            }
+        } catch (IOException ignored) {
+            // client went away
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (Exception e) {
+            log.warn("[MuseCompanion] /events stream failed", e);
+        } finally {
+            if (sub != null) {
+                events.unsubscribe(sub);
+            }
+            streams.decrementAndGet();
+            ex.close();
+        }
+    }
+
+    private static void write(OutputStream out, String s) throws IOException {
+        out.write(s.getBytes(StandardCharsets.UTF_8));
+        out.flush();
+    }
+
+    private static long parseLong(String raw) {
+        try {
+            return raw == null ? 0 : Long.parseLong(raw.strip());
+        } catch (NumberFormatException e) {
+            return 0;
         }
     }
 

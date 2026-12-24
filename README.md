@@ -88,6 +88,7 @@ header `X-Muse-Token: <token>`. Wrong or missing token → `401`.
 | POST | `/say` | Speak in chat; request body is the text |
 | POST | `/despawn` | Remove the companion |
 | GET | `/chat?since=<id>` | JSON: player chat messages with id greater than `since` |
+| GET | `/events?since=<id\|now>` | Live stream (Server-Sent Events) of `chat`, `join`, `leave`, `companion_spawn` and `companion_despawn` events |
 | GET | `/inventory` | JSON: `items` (slot, item id, count, name), `armor`, `mainhand`, `offhand` |
 | POST | `/equip?item=<slot-or-item>` | Wear armor/clothing in its slot (swapping the worn piece back), or hold anything else in the main hand |
 | POST | `/unequip?part=<part>` | Move helmet/chest/legs/feet/mainhand/offhand back to the inventory |
@@ -97,6 +98,32 @@ header `X-Muse-Token: <token>`. Wrong or missing token → `401`.
 "text"}, ...]}` — the last 100 real-player chat messages, kept in memory
 only. The companion's own speech never echoes into it.
 
+`/events` keeps the connection open and pushes one event as it happens,
+so the agent does not have to poll or read the server log. It starts with
+`event: hello` (`{"session", "latest", "resync", "online": ["Steve", ...]}`,
+so a listener that connects mid-session knows who is already in), then:
+
+```
+id: 43
+event: chat
+data: {"session":"4dd3ce18","id":43,"ts":1766500004000,"type":"chat","player":"Steve","text":"hi Muse"}
+```
+
+`join` and `leave` carry only `player`; `companion_spawn` and
+`companion_despawn` carry the companion's name in `player`. Players
+still online when the server stops get a `leave` before the stream
+closes.
+
+**Cursor = `(session, id)`.** Ids are one sequence shared by all types and
+restart at 1 on every server boot; `session` is a random id per boot. Ids
+alone are ambiguous across restarts (the new run can already be past the
+old id), the pair is not. Reconnect with `?since=<id>&session=<session>`
+(or the `Last-Event-ID` header): same session resumes without gaps; a
+different session answers `hello.resync = true` and replays the new run
+from its first event. `?since=now` gets only what happens from now on.
+The last 200 events are kept in memory. A `: ping` comment is sent every
+15 seconds, and at most 4 streams can be open at once.
+
 ## The `muse_mc.py` client
 
 ```sh
@@ -105,6 +132,10 @@ only. The companion's own speech never echoes into it.
 ./muse_mc.py say "Hi Steve, I am here!"
 ./muse_mc.py chat          # only messages since the last call
 ./muse_mc.py chat --all    # last 100 messages
+./muse_mc.py events        # live JSON lines: chat/join/leave/companion_*
+./muse_mc.py events --state ~/.muse-events --once --timeout 30
+                           # for hooks: wait up to 30s, print what arrived,
+                           # exit; the cursor is kept in the state file
 ./muse_mc.py inventory
 ./muse_mc.py equip minecraft:diamond_helmet
 ./muse_mc.py unequip helmet

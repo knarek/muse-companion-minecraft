@@ -38,6 +38,7 @@ public final class MuseCompanion {
     private static final Logger LOGGER = LogUtils.getLogger();
 
     private final ChatLog chatLog = new ChatLog();
+    private final EventLog events = new EventLog();
     private CompanionConfig config;
     private CompanionManager companion;
     private BridgeServer bridge;
@@ -49,6 +50,7 @@ public final class MuseCompanion {
         NeoForge.EVENT_BUS.addListener(this::onRegisterCommands);
         NeoForge.EVENT_BUS.addListener(this::onServerTick);
         NeoForge.EVENT_BUS.addListener(this::onPlayerLoggedIn);
+        NeoForge.EVENT_BUS.addListener(this::onPlayerLoggedOut);
         NeoForge.EVENT_BUS.addListener(this::onServerChat);
         LOGGER.info("[MuseCompanion] Mod loaded");
     }
@@ -61,21 +63,30 @@ public final class MuseCompanion {
             LOGGER.error("[MuseCompanion] Failed to load config", e);
             return;
         }
-        companion = new CompanionManager(config);
+        companion = new CompanionManager(config, events);
         companion.loadPersistedInventory(server);
-        bridge = new BridgeServer(server, companion, chatLog, config, LOGGER);
+        bridge = new BridgeServer(server, companion, chatLog, events, config, LOGGER);
         bridge.start();
         LOGGER.info("muse-companion-minecraft started");
     }
 
     private void onServerStopping(ServerStoppingEvent event) {
-        if (bridge != null) {
-            bridge.stop();
-            bridge = null;
+        // Players are disconnected only after this event, when the bridge
+        // is already gone: announce their departure now so /events
+        // listeners see it, then close the streams and stop the bridge.
+        for (ServerPlayer p : event.getServer().getPlayerList().getPlayers()) {
+            if (isRealPlayer(p)) {
+                events.publish("leave", p.getGameProfile().getName(), null);
+            }
         }
         if (companion != null) {
             companion.despawn(server); // snapshots + persists inventory
             companion.savePersistedInventory(server);
+        }
+        events.close();
+        if (bridge != null) {
+            bridge.stop();
+            bridge = null;
         }
     }
 
@@ -86,9 +97,24 @@ public final class MuseCompanion {
     }
 
     private void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
+        if (event.getEntity() instanceof ServerPlayer p && isRealPlayer(p)) {
+            events.publish("join", p.getGameProfile().getName(), null);
+        }
         if (companion != null && event.getEntity() instanceof ServerPlayer player) {
             companion.onPlayerLoggedIn(player);
         }
+    }
+
+    private void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
+        if (event.getEntity() instanceof ServerPlayer p && isRealPlayer(p)) {
+            events.publish("leave", p.getGameProfile().getName(), null);
+        }
+    }
+
+    /** Not a fake player and not the companion itself. */
+    private boolean isRealPlayer(ServerPlayer p) {
+        return !(p instanceof FakePlayer)
+                && (config == null || !config.companionName.equals(p.getGameProfile().getName()));
     }
 
     /**
@@ -108,6 +134,7 @@ public final class MuseCompanion {
             return;
         }
         chatLog.add(name, event.getRawText());
+        events.publish("chat", name, event.getRawText());
     }
 
     private void onRegisterCommands(RegisterCommandsEvent event) {

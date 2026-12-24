@@ -1,6 +1,61 @@
+# --- Gradle / NeoForge build ---
 .gradle/
 build/
 build-manual/
-run/
 dist/
+out/
+bin/
+!gradle/wrapper/gradle-wrapper.jar
+
+# Data generator cache (the generated resources themselves are tracked)
+src/generated/**/.cache/
+
+# --- Dev run directory (NeoForge runs: server, client, gametest, data) ---
+run/
+run-data/
+runs/
+
+# --- Logs, crash reports ---
 *.log
+logs/
+crash-reports/
+hs_err_pid*
+
+# --- Local config and secrets: bridge token lives here, never commit ---
+.musecompanion.properties
+config/musecompanion.properties
+.env
+.env.*
+
+# --- Local state of muse_mc.py (chat/events cursors) ---
+.muse-mc-chat-state
+.muse-events
+.muse-events.tmp
+
+# --- Python (muse_mc.py) ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# --- IDEs ---
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.classpath
+.project
+.settings/
+.eclipse/
+*.launch
+.fleet/
+*.code-workspace
+
+# --- OS / editors ---
+.DS_Store
+Thumbs.db
+desktop.ini
+*~
+*.swp
+*.swo

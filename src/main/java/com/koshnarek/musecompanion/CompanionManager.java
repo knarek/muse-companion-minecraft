@@ -73,6 +73,7 @@ public final class CompanionManager {
     private static final org.slf4j.Logger LOGGER = LogUtils.getLogger();
 
     private final CompanionConfig config;
+    private final EventLog events;
     private final UUID profileId;
 
     private FakePlayer companion;
@@ -96,8 +97,9 @@ public final class CompanionManager {
     private int pickupCooldown;
     private Path inventoryFile;
 
-    public CompanionManager(CompanionConfig config) {
+    public CompanionManager(CompanionConfig config, EventLog events) {
         this.config = config;
+        this.events = events;
         this.profileId = UUID.nameUUIDFromBytes(
                 ("OfflinePlayer:" + config.companionName).getBytes(StandardCharsets.UTF_8));
     }
@@ -214,6 +216,7 @@ public final class CompanionManager {
             connection = null;
         }
         followTargetName = null;
+        events.publish("companion_despawn", name(), null);
         return "ok: " + name() + " despawned";
     }
 
@@ -844,6 +847,7 @@ public final class CompanionManager {
             companion = null;
             return false;
         }
+        events.publish("companion_spawn", name(), null);
         return true;
     }
 

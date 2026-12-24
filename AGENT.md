@@ -63,12 +63,43 @@ Notes:
 
 Do not make your user announce "I'm playing" or "I stopped". Detect it.
 
-- The server log (`logs/latest.log` in the server folder) records
-  `<player> joined the game` and `<player> left the game`. The last of the
-  two lines for your user's player name tells you whether they are online.
-- Poll every **15 seconds** with a lightweight hook/script if your runtime
-  has one; otherwise a 1–2 minute scheduled check works, with slower
-  replies. One SSH call can fetch both new chat and the last presence line:
+- Preferred: the event stream, never the server log. Two ways to consume
+  it, pick the one your runtime supports:
+
+  1. **Long-lived process** (you can keep a command running and react to
+     each output line): `ssh <server> ~/muse_mc.py events --heartbeat`.
+     One JSON line per event: `chat`, `join`, `leave`, `companion_spawn`,
+     `companion_despawn`. It reconnects and resumes by itself.
+  2. **Hook that runs a script per wake-up** (no long-lived process):
+     `ssh <server> ~/muse_mc.py events --once --state ~/.muse-events
+     --timeout 25`, in a loop. Each call waits up to 25 s, prints the
+     events that arrived (usually the moment they happen) and exits; the
+     cursor lives in the state file, so nothing is lost or repeated
+     between calls. No output = nothing happened. Exit code 2 = the bridge
+     (or the PC) is unreachable: stay silent and call again later.
+
+- **Reconcile from `hello`, do not infer.** The first line of a stream
+  (and, with `--once`, the first call or `--hello`) is
+  `{"type":"hello","online":[...],"resync":false,...}`. `online` is the
+  truth about who is in the game right now. Compare it with what you
+  believe (your was-online flag): if your user is in `online` and you
+  thought they were offline, treat it as a join; if the reverse, as a
+  leave. This replaces any "was the server just restarted?" guesswork.
+- **A dropped connection is not a leave.** If the PC is off or SSH dies you
+  simply stop receiving; a real `leave` arrives as an event, or shows up as
+  a difference in the next `hello.online`. Never despawn only because the
+  stream went quiet.
+- **Server restarts are handled for you.** Ids restart at 1 on each boot,
+  but the cursor is `(session, id)` and the client keeps both; after a
+  restart you get `hello.resync = true` and the new run is replayed from its
+  start. You no longer need to realign ids yourself.
+- Only if the stream is impossible (for example no persistent state and no
+  way to loop), fall back to the server log:
+  `logs/latest.log` records `<player> joined the game` and
+  `<player> left the game`; the last of the two lines for your user's
+  player name tells you whether they are online. Poll every **15 seconds**
+  (a 1–2 minute scheduled check works, with slower replies). One SSH call
+  can fetch both new chat and the last presence line:
 
   ```sh
   ~/muse_mc.py chat --all
@@ -83,9 +114,10 @@ Do not make your user announce "I'm playing" or "I stopped". Detect it.
   game chat for about **15 minutes**, say a short goodbye, `despawn`, and
   stop the watcher (or keep presence-only standby — agree this with your
   user once).
-- Keep small state between polls (last chat id, was-online flag, last
-  interaction time) in a file of your own. Seed the last chat id on setup
-  so you do not replay old messages.
+- Keep small state of your own (was-online flag, last interaction time). With
+  `events --state` the event cursor is kept for you; with `chat` polling,
+  also keep the last chat id and seed it on setup so you do not replay old
+  messages.
 - If SSH or the bridge fails once, stay silent and retry on the next poll.
   Only tell your user if it keeps failing.
 
@@ -107,8 +139,9 @@ Do not make your user announce "I'm playing" or "I stopped". Detect it.
 3. Your user can also write in that side chat asking you to speak or act in
    game — treat it as the same conversation.
 
-There is no true two-way channel into Muse from the game; polling the
-bridge is the integration. At 15 seconds it feels close to real time.
+There is no true two-way channel into Muse from the game; the bridge is
+the integration. With `events` replies are immediate; with polling at 15
+seconds it feels close to real time.
 
 ## Inventory and dressing yourself
 

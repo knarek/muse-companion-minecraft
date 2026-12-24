@@ -66,7 +66,7 @@ public final class ChatLog {
         return sb.toString();
     }
 
-    private static String jsonString(String s) {
+    static String jsonString(String s) {
         StringBuilder sb = new StringBuilder("\"");
         for (int i = 0; i < s.length(); i++) {
             char c = s.charAt(i);
