@@ -160,7 +160,8 @@ public final class MuseCompanion {
                                         companion().follow(ctx.getSource().getServer(),
                                                 StringArgumentType.getString(ctx, "player"))))))
                 .then(Commands.literal("stop")
-                        .executes(ctx -> reply(ctx.getSource(), companion().stopFollow())))
+                        .executes(ctx -> reply(ctx.getSource(),
+                                companion().stop(ctx.getSource().getServer()))))
                 .then(Commands.literal("say")
                         .then(Commands.argument("text", StringArgumentType.greedyString())
                                 .executes(ctx -> reply(ctx.getSource(),

@@ -28,6 +28,9 @@ import java.util.UUID;
  *   inventory.persist  save inventory to <world>/musecompanion-inventory.nbt
  *                    so it survives server restarts (default true;
  *                    false = memory only, lost on restart)
+ *   actions.timeout-seconds  longest a finite action (goto, attack...)
+ *                    may run before it fails with reason "timeout"
+ *                    (default 120; 1-3600)
  */
 public final class CompanionConfig {
     public final String token;
@@ -38,11 +41,12 @@ public final class CompanionConfig {
     public final boolean pathfindingEnabled;
     public final boolean pickupEnabled;
     public final boolean inventoryPersist;
+    public final int actionTimeoutSeconds;
 
     private CompanionConfig(String token, int port, String companionName,
                             String skinValue, String skinSignature,
                             boolean pathfindingEnabled, boolean pickupEnabled,
-                            boolean inventoryPersist) {
+                            boolean inventoryPersist, int actionTimeoutSeconds) {
         this.token = token;
         this.port = port;
         this.companionName = companionName;
@@ -51,6 +55,7 @@ public final class CompanionConfig {
         this.pathfindingEnabled = pathfindingEnabled;
         this.pickupEnabled = pickupEnabled;
         this.inventoryPersist = inventoryPersist;
+        this.actionTimeoutSeconds = actionTimeoutSeconds;
     }
 
     public static CompanionConfig load(Logger log) throws IOException {
@@ -84,6 +89,8 @@ public final class CompanionConfig {
         boolean persist = !"false".equalsIgnoreCase(
                 props.getProperty("inventory.persist", "true").strip());
         props.setProperty("inventory.persist", Boolean.toString(persist));
+        int actionTimeout = parseTimeout(props.getProperty("actions.timeout-seconds", "120"));
+        props.setProperty("actions.timeout-seconds", Integer.toString(actionTimeout));
 
         Files.createDirectories(file.getParent());
         try (OutputStream out = Files.newOutputStream(file)) {
@@ -96,7 +103,8 @@ public final class CompanionConfig {
             // filesystem without POSIX permissions: carry on
         }
         log.info("[MuseCompanion] Companion name '{}', bridge port {}", name, port);
-        return new CompanionConfig(token, port, name, skinValue, skinSignature, pathfinding, pickup, persist);
+        return new CompanionConfig(token, port, name, skinValue, skinSignature, pathfinding, pickup,
+                persist, actionTimeout);
     }
 
     private static int parsePort(String raw) {
@@ -108,6 +116,17 @@ public final class CompanionConfig {
         } catch (NumberFormatException ignored) {
         }
         return 25580;
+    }
+
+    private static int parseTimeout(String raw) {
+        try {
+            int seconds = Integer.parseInt(raw.strip());
+            if (seconds >= 1 && seconds <= 3600) {
+                return seconds;
+            }
+        } catch (NumberFormatException ignored) {
+        }
+        return 120;
     }
 
     /** Player names: 1-16 chars of [A-Za-z0-9_]. Anything else -> "Muse". */

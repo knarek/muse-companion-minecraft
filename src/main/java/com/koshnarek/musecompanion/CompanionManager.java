@@ -79,8 +79,8 @@ public final class CompanionManager {
     private FakePlayer companion;
     private MuseConnection connection;
 
-    // What the companion is doing (null = idle) and the walking state it uses.
-    private Action<CompanionContext> current;
+    // What the companion is doing (one action at a time) and the walking state it uses.
+    private final ActionManager<CompanionContext> actions;
     private final Navigator navigator = new Navigator();
 
     // Inventory snapshot kept across despawn/respawn (same server run).
@@ -96,6 +96,11 @@ public final class CompanionManager {
         this.events = events;
         this.profileId = UUID.nameUUIDFromBytes(
                 ("OfflinePlayer:" + config.companionName).getBytes(StandardCharsets.UTF_8));
+        this.actions = new ActionManager<>(
+                (type, player, data) -> events.publish(type, player, null, data),
+                this::name, config.actionTimeoutSeconds * 20);
+        this.actions.onError((what, error) ->
+                LOGGER.error("[MuseCompanion] action failed unexpectedly: {}", what, error));
     }
 
     public String name() {
@@ -126,7 +131,7 @@ public final class CompanionManager {
         Vec3 pos = target.position().add(1.5, 0, 1.5);
         if (isSpawned()) {
             moveTo(level, pos, target.getYRot());
-            startFollow(playerName);
+            startFollow(server, playerName);
             return "ok: " + name() + " teleported near " + playerName;
         }
         companion = newCompanion(level);
@@ -138,7 +143,7 @@ public final class CompanionManager {
             return "error: server refused to add the entity";
         }
         broadcastEquipment(server);
-        startFollow(playerName);
+        startFollow(server, playerName);
         return "ok: " + name() + " spawned near " + playerName;
     }
 
@@ -167,20 +172,20 @@ public final class CompanionManager {
         if (server.getPlayerList().getPlayerByName(playerName) == null) {
             return "error: player '" + playerName + "' is not online";
         }
-        startFollow(playerName);
+        startFollow(server, playerName);
         return "ok: " + name() + " following " + playerName;
     }
 
     /** The player being followed, or null when not following anyone. */
     private String followTarget() {
-        return current instanceof FollowAction f ? f.target() : null;
+        return actions.current() instanceof FollowAction f ? f.target() : null;
     }
 
-    private void startFollow(String playerName) {
-        if (current instanceof FollowAction f) {
+    private void startFollow(MinecraftServer server, String playerName) {
+        if (actions.current() instanceof FollowAction f) {
             f.retarget(playerName);
         } else {
-            current = new FollowAction(playerName);
+            actions.start(new FollowAction(playerName), new CompanionContext(this, server));
         }
     }
 
@@ -198,9 +203,9 @@ public final class CompanionManager {
         return navigator;
     }
 
-    public synchronized String stopFollow() {
-        current = null;
-        navigator.clearPath();
+    /** Cancels whatever the companion is doing; it stays where it is. */
+    public synchronized String stop(MinecraftServer server) {
+        actions.stop(new CompanionContext(this, server));
         return "ok: " + name() + " stopped";
     }
 
@@ -220,10 +225,12 @@ public final class CompanionManager {
 
     public synchronized String despawn(MinecraftServer server) {
         if (!isSpawned()) {
+            actions.despawn(new CompanionContext(this, server));
             companion = null;
             savePersistedInventory(server);
             return "ok: already despawned";
         }
+        actions.despawn(new CompanionContext(this, server));
         snapshotInventory();
         savePersistedInventory(server);
         companion.discard();
@@ -236,7 +243,6 @@ public final class CompanionManager {
             connection.closeChannel();
             connection = null;
         }
-        current = null;
         events.publish("companion_despawn", name(), null);
         return "ok: " + name() + " despawned";
     }
@@ -247,10 +253,7 @@ public final class CompanionManager {
             return;
         }
         pickupNearby(server);
-        if (current == null) {
-            return;
-        }
-        current.tick(new CompanionContext(this, server));
+        actions.tick(new CompanionContext(this, server));
     }
 
     // ---- Inventory, equipment, pickup, drop ----

@@ -127,7 +127,7 @@ public final class BridgeServer {
                 case "/status" -> onServer(() -> "ok: " + companion.status(server));
                 case "/spawn" -> onServer(() -> companion.spawn(server, q.getOrDefault("player", "")));
                 case "/follow" -> onServer(() -> companion.follow(server, q.getOrDefault("player", "")));
-                case "/stop" -> onServer(companion::stopFollow);
+                case "/stop" -> onServer(() -> companion.stop(server));
                 case "/say" -> onServer(() -> companion.say(server, body));
                 case "/despawn" -> onServer(() -> companion.despawn(server));
                 case "/equip" -> onServer(() -> companion.equip(server,

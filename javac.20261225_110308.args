@@ -1,0 +1,4 @@
+-proc:none
+-d
+/tmp/mcstubs/out3
+src/main/java/com/koshnarek/musecompanion/CompanionManager.java
