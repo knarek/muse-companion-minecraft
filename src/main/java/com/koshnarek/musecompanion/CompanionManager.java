@@ -78,16 +78,10 @@ public final class CompanionManager {
 
     private FakePlayer companion;
     private MuseConnection connection;
-    private String followTargetName;
 
-    // Pathfinding state (server thread only, via tick).
-    private java.util.List<Vec3> path;
-    private int pathIndex;
-    private Vec3 pathGoal;
-    private int repathCooldown;
-    private int noPathCount;
-    private Vec3 lastPos;
-    private int stuckTicks;
+    // What the companion is doing (null = idle) and the walking state it uses.
+    private Action<CompanionContext> current;
+    private final Navigator navigator = new Navigator();
 
     // Inventory snapshot kept across despawn/respawn (same server run).
     private java.util.List<ItemStack> savedItems;
@@ -119,7 +113,7 @@ public final class CompanionManager {
         Vec3 p = companion.position();
         return String.format("spawned dim=%s pos=%.1f,%.1f,%.1f follow=%s",
                 companion.level().dimension().location(), p.x, p.y, p.z,
-                followTargetName == null ? "-" : followTargetName);
+                followTarget() == null ? "-" : followTarget());
     }
 
     /** Spawns (or teleports) the companion next to the named player. */
@@ -132,7 +126,7 @@ public final class CompanionManager {
         Vec3 pos = target.position().add(1.5, 0, 1.5);
         if (isSpawned()) {
             moveTo(level, pos, target.getYRot());
-            followTargetName = playerName;
+            startFollow(playerName);
             return "ok: " + name() + " teleported near " + playerName;
         }
         companion = newCompanion(level);
@@ -144,7 +138,7 @@ public final class CompanionManager {
             return "error: server refused to add the entity";
         }
         broadcastEquipment(server);
-        followTargetName = playerName;
+        startFollow(playerName);
         return "ok: " + name() + " spawned near " + playerName;
     }
 
@@ -173,13 +167,40 @@ public final class CompanionManager {
         if (server.getPlayerList().getPlayerByName(playerName) == null) {
             return "error: player '" + playerName + "' is not online";
         }
-        followTargetName = playerName;
+        startFollow(playerName);
         return "ok: " + name() + " following " + playerName;
     }
 
+    /** The player being followed, or null when not following anyone. */
+    private String followTarget() {
+        return current instanceof FollowAction f ? f.target() : null;
+    }
+
+    private void startFollow(String playerName) {
+        if (current instanceof FollowAction f) {
+            f.retarget(playerName);
+        } else {
+            current = new FollowAction(playerName);
+        }
+    }
+
+    // ---- Used by actions, through CompanionContext ----
+
+    FakePlayer entity() {
+        return companion;
+    }
+
+    CompanionConfig config() {
+        return config;
+    }
+
+    Navigator navigator() {
+        return navigator;
+    }
+
     public synchronized String stopFollow() {
-        followTargetName = null;
-        path = null;
+        current = null;
+        navigator.clearPath();
         return "ok: " + name() + " stopped";
     }
 
@@ -215,7 +236,7 @@ public final class CompanionManager {
             connection.closeChannel();
             connection = null;
         }
-        followTargetName = null;
+        current = null;
         events.publish("companion_despawn", name(), null);
         return "ok: " + name() + " despawned";
     }
@@ -226,163 +247,10 @@ public final class CompanionManager {
             return;
         }
         pickupNearby(server);
-        if (followTargetName == null) {
+        if (current == null) {
             return;
         }
-        ServerPlayer target = server.getPlayerList().getPlayerByName(followTargetName);
-        if (target == null) {
-            return; // target offline: stay put
-        }
-        Vec3 targetPos = target.position();
-        boolean otherDim = companion.level() != target.level();
-        double dist = companion.position().distanceTo(targetPos);
-        if (otherDim || dist > 24.0) {
-            moveTo(target.serverLevel(), targetPos.add(1.5, 0, 1.5), target.getYRot());
-            return;
-        }
-        if (repathCooldown > 0) {
-            repathCooldown--;
-        }
-        if (dist <= 2.5) {
-            path = null;
-            lookAtTarget(target);
-            return;
-        }
-        if (!config.pathfindingEnabled) {
-            // Legacy straight-line step (~4.3 blocks/s) at target height.
-            Vec3 dir = targetPos.subtract(companion.position()).normalize().scale(0.22);
-            Vec3 next = companion.position().add(dir.x, 0, dir.z);
-            companion.setPos(next.x, targetPos.y, next.z);
-            lookAtTarget(target);
-            return;
-        }
-        followWithPath(target, targetPos, dist);
-    }
-
-    private void followWithPath(ServerPlayer target, Vec3 targetPos, double dist) {
-        ServerLevel level = target.serverLevel();
-        // Close with line of sight: walk straight, no search needed.
-        if (dist < 3.5 && hasLineOfSight(level, targetPos)) {
-            path = null;
-            stepToward(targetPos, targetPos.y);
-            lookAtTarget(target);
-            return;
-        }
-        boolean goalMoved = pathGoal == null || pathGoal.distanceTo(targetPos) > 3.0;
-        boolean exhausted = path == null || pathIndex >= path.size();
-        if ((exhausted || goalMoved) && repathCooldown == 0) {
-            repathCooldown = 15;
-            path = Pathfinder.findPath(level, companion.position(), targetPos);
-            pathIndex = 0;
-            pathGoal = targetPos;
-            if (path == null || path.isEmpty()) {
-                path = null;
-                noPathCount++;
-                if (noPathCount >= 3 && dist > 6.0) {
-                    // Repeatedly unable to reach: teleport fallback.
-                    moveTo(level, targetPos.add(1.5, 0, 1.5), target.getYRot());
-                }
-                lookAtTarget(target);
-                return;
-            }
-            noPathCount = 0;
-        }
-        if (path == null) {
-            lookAtTarget(target);
-            return;
-        }
-        // Advance past reached waypoints.
-        while (pathIndex < path.size()) {
-            Vec3 wp = path.get(pathIndex);
-            double dx = wp.x - companion.position().x;
-            double dz = wp.z - companion.position().z;
-            if (dx * dx + dz * dz < 0.16 && Math.abs(wp.y - companion.position().y) < 1.2) {
-                pathIndex++;
-            } else {
-                break;
-            }
-        }
-        if (pathIndex >= path.size()) {
-            path = null;
-            lookAtTarget(target);
-            return;
-        }
-        Vec3 wp = path.get(pathIndex);
-        stepToward(wp, wp.y);
-        faceMovement(wp);
-        checkStuck(level, target, targetPos);
-    }
-
-    /** Moves horizontally at walk speed, easing y toward groundY. */
-    private void stepToward(Vec3 dest, double groundY) {
-        Vec3 pos = companion.position();
-        double dx = dest.x - pos.x;
-        double dz = dest.z - pos.z;
-        double horiz = Math.hypot(dx, dz);
-        double speed = 0.215; // ~4.3 blocks/s
-        double nx = pos.x, nz = pos.z;
-        if (horiz > 1e-4) {
-            double step = Math.min(speed, horiz);
-            nx += dx / horiz * step;
-            nz += dz / horiz * step;
-        }
-        double dy = groundY - pos.y;
-        double maxDy = dy > 0 ? 0.28 : 0.45; // step up gently, fall faster
-        double ny = pos.y + Math.max(-maxDy, Math.min(maxDy, dy));
-        companion.setPos(nx, ny, nz);
-        companion.setDeltaMovement(nx - pos.x, ny - pos.y, nz - pos.z);
-    }
-
-    private void faceMovement(Vec3 dest) {
-        Vec3 pos = companion.position();
-        double dx = dest.x - pos.x;
-        double dz = dest.z - pos.z;
-        if (dx * dx + dz * dz < 1e-4) {
-            return;
-        }
-        float desired = (float) Math.toDegrees(Math.atan2(-dx, dz));
-        float yaw = companion.getYRot();
-        float diff = net.minecraft.util.Mth.wrapDegrees(desired - yaw);
-        float turn = Math.max(-25.0f, Math.min(25.0f, diff));
-        companion.setYRot(yaw + turn);
-        companion.yBodyRot = companion.getYRot();
-        companion.yHeadRot = companion.getYRot();
-    }
-
-    private void lookAtTarget(ServerPlayer target) {
-        companion.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES,
-                target.getEyePosition());
-        companion.yBodyRot = companion.getYRot();
-    }
-
-    private boolean hasLineOfSight(ServerLevel level, Vec3 targetPos) {
-        Vec3 from = companion.getEyePosition();
-        Vec3 to = targetPos.add(0, 1.0, 0);
-        net.minecraft.world.phys.BlockHitResult hit = level.clip(
-                new net.minecraft.world.level.ClipContext(from, to,
-                        net.minecraft.world.level.ClipContext.Block.COLLIDER,
-                        net.minecraft.world.level.ClipContext.Fluid.NONE, companion));
-        return hit.getType() == net.minecraft.world.phys.HitResult.Type.MISS;
-    }
-
-    /** If barely moving while following a path, repath; give up to teleport if far. */
-    private void checkStuck(ServerLevel level, ServerPlayer target, Vec3 targetPos) {
-        Vec3 pos = companion.position();
-        if (lastPos != null && pos.distanceTo(lastPos) < 0.02) {
-            stuckTicks++;
-        } else {
-            stuckTicks = 0;
-        }
-        lastPos = pos;
-        if (stuckTicks >= 40) {
-            stuckTicks = 0;
-            path = null;
-            repathCooldown = 0;
-            noPathCount++;
-            if (noPathCount >= 3 && pos.distanceTo(targetPos) > 6.0) {
-                moveTo(level, targetPos.add(1.5, 0, 1.5), target.getYRot());
-            }
-        }
+        current.tick(new CompanionContext(this, server));
     }
 
     // ---- Inventory, equipment, pickup, drop ----
@@ -891,9 +759,8 @@ public final class CompanionManager {
         return profile;
     }
 
-    private void moveTo(ServerLevel level, Vec3 pos, float yaw) {
-        path = null;
-        noPathCount = 0;
+    void moveTo(ServerLevel level, Vec3 pos, float yaw) {
+        navigator.onTeleport();
         if (companion.level() == level) {
             companion.setPos(pos.x, pos.y, pos.z);
             companion.setYRot(yaw);

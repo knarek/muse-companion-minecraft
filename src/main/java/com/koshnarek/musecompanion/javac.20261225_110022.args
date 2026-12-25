@@ -1,0 +1,4 @@
+-proc:none
+-d
+/tmp/mcstubs/out2
+CompanionManager.java
