@@ -55,6 +55,30 @@ class EventLogTest {
     }
 
     @Test
+    void eventsWithoutDataSerializeExactlyAsBefore() throws Exception {
+        EventLog log = new EventLog();
+        log.publish("join", "Steve", null);
+        log.publish("join", "Alex", null, null);
+        EventLog.Subscription s = log.subscribe(0);
+        for (int i = 0; i < 2; i++) {
+            String json = next(s).toJson();
+            assertFalse(json.contains("\"data\""), json);
+            assertTrue(json.endsWith("\"player\":\"" + (i == 0 ? "Steve" : "Alex") + "\"}"), json);
+        }
+    }
+
+    @Test
+    void dataIsEmbeddedAsAJsonObjectAfterText() throws Exception {
+        EventLog log = new EventLog();
+        log.publish("action_done", "Muse", null,
+                new JsonObj().put("action", "goto").put("id", 7).put("x", 1.5));
+        EventLog.Event e = next(log.subscribe(0));
+        assertEquals("{\"session\":\"" + log.session() + "\",\"id\":1,\"ts\":" + e.timestamp()
+                + ",\"type\":\"action_done\",\"player\":\"Muse\""
+                + ",\"data\":{\"action\":\"goto\",\"id\":7,\"x\":1.5}}", e.toJson());
+    }
+
+    @Test
     void pollTimesOutWhenIdle() throws Exception {
         EventLog log = new EventLog();
         assertNull(log.subscribe(0).poll(50, TimeUnit.MILLISECONDS));

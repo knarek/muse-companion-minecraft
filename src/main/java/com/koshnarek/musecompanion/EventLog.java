@@ -31,10 +31,15 @@ public final class EventLog {
     private static final int QUEUE = 256;
 
     /** Sentinel delivered to subscribers when the log is closed (server stopping). */
-    public static final Event END = new Event("", 0, 0, "end", "", null);
+    public static final Event END = new Event("", 0, 0, "end", "", null, null);
 
+    /**
+     * {@code data} is an already-built JSON object (see JsonObj) or null.
+     * It appears in the event JSON only when present, so events without
+     * it serialize exactly as before.
+     */
     public record Event(String session, long id, long timestamp, String type,
-                        String player, String text) {
+                        String player, String text, String data) {
         public String toJson() {
             StringBuilder sb = new StringBuilder();
             sb.append("{\"session\":").append(ChatLog.jsonString(session))
@@ -44,6 +49,9 @@ public final class EventLog {
                     .append(",\"player\":").append(ChatLog.jsonString(player));
             if (text != null) {
                 sb.append(",\"text\":").append(ChatLog.jsonString(text));
+            }
+            if (data != null) {
+                sb.append(",\"data\":").append(data);
             }
             return sb.append('}').toString();
         }
@@ -71,11 +79,17 @@ public final class EventLog {
     private boolean closed;
 
     /** Records and broadcasts an event. Never blocks. */
-    public synchronized void publish(String type, String player, String text) {
+    public void publish(String type, String player, String text) {
+        publish(type, player, text, null);
+    }
+
+    /** Same, with a structured data object (null for none). Never blocks. */
+    public synchronized void publish(String type, String player, String text, JsonObj data) {
         if (closed) {
             return;
         }
-        Event e = new Event(session, nextId++, System.currentTimeMillis(), type, player, text);
+        Event e = new Event(session, nextId++, System.currentTimeMillis(), type, player, text,
+                data == null ? null : data.build());
         history.addLast(e);
         while (history.size() > HISTORY) {
             history.removeFirst();
