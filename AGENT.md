@@ -34,10 +34,11 @@ Copy `muse_mc.py` from this repository to the server machine (for example
 `~/.musecompanion.properties` and talks to the bridge on `127.0.0.1:25580`.
 
 ```sh
-~/muse_mc.py status            # spawned or despawned, position, follow target
+~/muse_mc.py status            # spawned or despawned, position, follow target, mode
+~/muse_mc.py status --json     # the same as JSON, including the build's feature list
 ~/muse_mc.py spawn <player>    # appear beside that player and follow them
 ~/muse_mc.py follow <player>   # change who you follow
-~/muse_mc.py stop              # stop following, stay where you are
+~/muse_mc.py stop              # cancel what you are doing, stay where you are
 ~/muse_mc.py say "<text>"      # speak in game chat as <CompanionName> text
 ~/muse_mc.py despawn           # leave the world
 ~/muse_mc.py inventory         # items, armor and hands (JSON)
@@ -120,6 +121,32 @@ Do not make your user announce "I'm playing" or "I stopped". Detect it.
   messages.
 - If SSH or the bridge fails once, stay silent and retry on the next poll.
   Only tell your user if it keeps failing.
+
+## Actions that take time
+
+You do one thing at a time. Following is a mode: it lasts until you
+replace or `stop` it and ends with no event. Anything that takes time
+(a walk to a point, and similar actions as they arrive) is a finite
+action, and it follows one contract:
+
+- The command answers immediately with `ok: started <action> id=N`.
+  That is not completion.
+- The event stream then carries **exactly one** `action_done` or
+  `action_failed` whose `data` has that `action` and `id` (the action's id,
+  not the stream event's own `id`). Wait for it;
+  do not poll `status` to find out. `action_done` may carry results
+  (such as `x`, `y`, `z`); `action_failed` carries `reason`:
+  `unreachable`-style failures of the action itself, `timeout` (120 s by
+  default), `stopped` (you sent `stop`), `superseded` (you gave another
+  command), `despawned`, or `error`.
+- Sending a new command while one runs replaces it: you get
+  `action_failed reason=superseded` for the old one, then events of the
+  new one. A command that answers `error: ...` was rejected and did not
+  touch what you were doing.
+- Chain tasks by reacting to `action_done` (there is no queue).
+- Before relying on a newer command, check `features` in the stream's
+  `hello` (or `status --json`): a build that does not list it does not
+  have it.
 
 ## Conversation loop
 

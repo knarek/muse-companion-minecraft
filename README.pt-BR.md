@@ -51,6 +51,8 @@ servidor, e clientes sem ele entram normalmente.
 | `pathfinding.enabled` | `true` | Pathfinding A* ao seguir. `false` = seguir em linha reta (legado). |
 | `pickup.enabled` | `true` | Coletar itens no chão a até ~2 blocos; itens jogados por um jogador são coletados após ~2s de graça. |
 | `inventory.persist` | `true` | Salvar o inventário em `<world>/musecompanion-inventory.nbt` para sobreviver a restarts do servidor. `false` = só em memória. |
+| `owner` | vazio | Jogador dono do companheiro (opcional, mesmas regras de `companion.name`). Vazio = o último jogador perto de quem ele nasceu ou que ele foi mandado seguir. |
+| `actions.timeout-seconds` | `120` | Tempo máximo de uma ação finita antes de falhar com motivo `timeout` (1-3600). |
 
 Para uma skin customizada, gere uma propriedade `textures` assinada para o
 PNG da sua skin com um serviço como o [MineSkin](https://mineskin.org) e
@@ -66,7 +68,7 @@ Exigem permissão de operador:
 /muse stop              para de seguir
 /muse say <texto>       fala no chat como <Nome> texto
 /muse despawn           remove o companheiro
-/muse status            spawnado/despawnado, posição, alvo
+/muse status            spawnado/despawnado, posição, alvo, modo
 /muse inventory         itens, armadura e mãos (JSON)
 /muse equip <slot-ou-item>    veste armadura/roupa ou segura um item
 /muse unequip <parte>   helmet|chest|legs|feet|mainhand|offhand
@@ -81,10 +83,11 @@ ausente → `401`.
 
 | Método | Rota | Efeito |
 | --- | --- | --- |
-| GET | `/status` | `ok: spawned dim=... pos=... follow=...` ou `ok: despawned` |
+| GET | `/status` | `ok: spawned dim=... pos=... follow=... mode=... action=... owner=... version=...` ou `ok: despawned` |
+| GET | `/status?format=json` | O mesmo em JSON (`spawned`, `mode`, `action`, `owner`, `version`, `features` e, enquanto spawnado, `dim`, `pos`, `follow`) |
 | POST | `/spawn?player=Nome` | Spawna ao lado do jogador e passa a segui-lo |
 | POST | `/follow?player=Nome` | Segue o jogador (spawna se preciso) |
-| POST | `/stop` | Para de seguir |
+| POST | `/stop` | Cancela o que o companheiro estiver fazendo (para de seguir, aborta uma ação em curso); ele fica onde está |
 | POST | `/say` | Fala no chat; o corpo da requisição é o texto |
 | POST | `/despawn` | Remove o companheiro |
 | GET | `/chat?since=<id>` | JSON: mensagens de chat de jogadores com id maior que `since` |
@@ -100,8 +103,9 @@ guardadas só em memória. A fala do próprio companheiro nunca ecoa nele.
 
 O `/events` mantém a conexão aberta e empurra cada evento na hora em que
 acontece, sem polling e sem ler o log do servidor. Ele começa com
-`event: hello` (`{"session", "latest", "resync", "online": ["Steve", ...]}`,
-para quem conecta no meio da sessão saber quem já está dentro) e segue assim:
+`event: hello` (`{"session", "latest", "resync", "online": ["Steve", ...],
+"version", "features": [...]}`, para quem conecta no meio da sessão saber
+quem já está dentro e o que esta versão suporta) e segue assim:
 
 ```
 id: 43
@@ -125,10 +129,35 @@ sessão retoma sem perder nada; uma sessão diferente responde
 eventos ficam em memória. Um comentário `: ping` sai a cada 15 segundos, e
 no máximo 4 streams podem ficar abertos ao mesmo tempo.
 
+## Ações e seus eventos
+
+O companheiro faz uma coisa de cada vez. Seguir é um *modo*: dura até
+algo substituí-lo e não gera evento de conclusão. Ações que levam tempo
+(uma caminhada até um ponto, por exemplo) são *finitas*: a rota responde
+na hora com `ok: started <ação> id=N`, e o stream de eventos traz depois
+exatamente um evento terminal para essa ação (`data.id`, que não é o `id`
+do evento no stream), mesmo que a ação seja interrompida:
+
+```
+event: action_done
+data: {"session":"4dd3ce18","id":57,"ts":1766500004000,"type":"action_done","player":"Muse","data":{"action":"goto","id":7,"x":10,"y":64,"z":-3}}
+
+event: action_failed
+data: {"session":"4dd3ce18","id":58,"ts":1766500004000,"type":"action_failed","player":"Muse","data":{"action":"goto","id":7,"reason":"unreachable"}}
+```
+
+`reason` é uma falha da própria ação (como `unreachable`), `timeout`
+(veja `actions.timeout-seconds`), `stopped` (`/stop`), `superseded` (outro
+comando foi aceito; este evento vem antes de qualquer coisa da ação nova),
+`despawned` ou `error`. Um comando rejeitado (`error: ...`) não mexe na ação
+corrente. Eventos sem o objeto `data` são iguais aos das versões
+anteriores.
+
 ## O cliente `muse_mc.py`
 
 ```sh
 ./muse_mc.py status
+./muse_mc.py status --json
 ./muse_mc.py spawn Steve
 ./muse_mc.py say "Oi Steve, cheguei!"
 ./muse_mc.py chat          # só mensagens desde a última chamada
