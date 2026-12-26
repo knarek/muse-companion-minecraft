@@ -28,6 +28,9 @@ import java.util.UUID;
  *   inventory.persist  save inventory to <world>/musecompanion-inventory.nbt
  *                    so it survives server restarts (default true;
  *                    false = memory only, lost on restart)
+ *   owner            player name the companion belongs to (optional; same
+ *                    rules as companion.name). Empty = the last player the
+ *                    companion was spawned near or told to follow.
  *   actions.timeout-seconds  longest a finite action (goto, attack...)
  *                    may run before it fails with reason "timeout"
  *                    (default 120; 1-3600)
@@ -42,11 +45,14 @@ public final class CompanionConfig {
     public final boolean pickupEnabled;
     public final boolean inventoryPersist;
     public final int actionTimeoutSeconds;
+    /** Empty when not configured (the manager then derives the owner). */
+    public final String owner;
 
     private CompanionConfig(String token, int port, String companionName,
                             String skinValue, String skinSignature,
                             boolean pathfindingEnabled, boolean pickupEnabled,
-                            boolean inventoryPersist, int actionTimeoutSeconds) {
+                            boolean inventoryPersist, int actionTimeoutSeconds,
+                            String owner) {
         this.token = token;
         this.port = port;
         this.companionName = companionName;
@@ -56,6 +62,7 @@ public final class CompanionConfig {
         this.pickupEnabled = pickupEnabled;
         this.inventoryPersist = inventoryPersist;
         this.actionTimeoutSeconds = actionTimeoutSeconds;
+        this.owner = owner;
     }
 
     public static CompanionConfig load(Logger log) throws IOException {
@@ -91,6 +98,12 @@ public final class CompanionConfig {
         props.setProperty("inventory.persist", Boolean.toString(persist));
         int actionTimeout = parseTimeout(props.getProperty("actions.timeout-seconds", "120"));
         props.setProperty("actions.timeout-seconds", Integer.toString(actionTimeout));
+        String owner = props.getProperty("owner", "").strip();
+        if (!owner.isEmpty() && !owner.matches("[A-Za-z0-9_]{1,16}")) {
+            log.warn("[MuseCompanion] Ignoring invalid owner '{}' (1-16 chars of [A-Za-z0-9_])", owner);
+            owner = "";
+        }
+        props.setProperty("owner", owner);
 
         Files.createDirectories(file.getParent());
         try (OutputStream out = Files.newOutputStream(file)) {
@@ -104,7 +117,7 @@ public final class CompanionConfig {
         }
         log.info("[MuseCompanion] Companion name '{}', bridge port {}", name, port);
         return new CompanionConfig(token, port, name, skinValue, skinSignature, pathfinding, pickup,
-                persist, actionTimeout);
+                persist, actionTimeout, owner);
     }
 
     private static int parsePort(String raw) {

@@ -31,6 +31,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -81,6 +82,8 @@ public final class CompanionManager {
 
     // What the companion is doing (one action at a time) and the walking state it uses.
     private final ActionManager<CompanionContext> actions;
+    // Last player of a successful spawn/follow; used when config owner is empty.
+    private String derivedOwner;
     private final Navigator navigator = new Navigator();
 
     // Inventory snapshot kept across despawn/respawn (same server run).
@@ -118,7 +121,45 @@ public final class CompanionManager {
         Vec3 p = companion.position();
         return String.format("spawned dim=%s pos=%.1f,%.1f,%.1f follow=%s",
                 companion.level().dimension().location(), p.x, p.y, p.z,
-                followTarget() == null ? "-" : followTarget());
+                followTarget() == null ? "-" : followTarget())
+                + StatusFormat.suffix(actions.mode(), actions.currentId(), ownerName(),
+                        ModVersion.get(), actions.describe());
+    }
+
+    /** GET /status?format=json */
+    public synchronized String statusJson(MinecraftServer server) {
+        if (!isSpawned()) {
+            return StatusFormat.json("despawned", 0, ownerName(), ModVersion.get(),
+                    features(), null, null, null);
+        }
+        Vec3 p = companion.position();
+        return StatusFormat.json(actions.mode(), actions.currentId(), ownerName(), ModVersion.get(),
+                features(), companion.level().dimension().location().toString(),
+                new double[] {p.x, p.y, p.z}, followTarget());
+    }
+
+    /** The mod version, from the build (or "unknown"). */
+    public String version() {
+        return ModVersion.get();
+    }
+
+    /** What this build can do; each new capability adds its name. */
+    public List<String> features() {
+        List<String> f = new ArrayList<>(List.of("events", "follow", "inventory", "actions"));
+        if (config.pathfindingEnabled) {
+            f.add("pathfinding");
+        }
+        return f;
+    }
+
+    /** Configured owner, else the last player spawned near / told to follow; null if none. */
+    public synchronized String ownerName() {
+        return !config.owner.isEmpty() ? config.owner : derivedOwner;
+    }
+
+    public synchronized boolean isOwner(ServerPlayer player) {
+        String owner = ownerName();
+        return owner != null && owner.equalsIgnoreCase(player.getGameProfile().getName());
     }
 
     /** Spawns (or teleports) the companion next to the named player. */
@@ -182,6 +223,7 @@ public final class CompanionManager {
     }
 
     private void startFollow(MinecraftServer server, String playerName) {
+        derivedOwner = playerName;
         if (actions.current() instanceof FollowAction f) {
             f.retarget(playerName);
         } else {

@@ -123,6 +123,11 @@ public final class BridgeServer {
                 respond(ex, 200, json, "application/json; charset=utf-8");
                 return;
             }
+            if ("/status".equals(path) && "json".equals(q.get("format"))) {
+                String json = onServer(() -> companion.statusJson(server));
+                respond(ex, 200, json, "application/json; charset=utf-8");
+                return;
+            }
             String result = switch (path) {
                 case "/status" -> onServer(() -> "ok: " + companion.status(server));
                 case "/spawn" -> onServer(() -> companion.spawn(server, q.getOrDefault("player", "")));
@@ -154,8 +159,9 @@ public final class BridgeServer {
      * Server-Sent Events: holds the connection open and writes one event
      * per game event, with a ": ping" comment every 15s to detect dead
      * clients. Starts with an "event: hello" carrying the boot's session
-     * id, the latest id, whether the caller's session was stale (resync)
-     * and the players online now, so a listener that connects
+     * id, the latest id, whether the caller's session was stale (resync),
+     * the players online now and the mod's version and feature list, so
+     * a listener that connects
      * mid-session knows who is already there.
      */
     private void streamEvents(HttpExchange ex, Map<String, String> q) throws IOException {
@@ -197,7 +203,9 @@ public final class BridgeServer {
                     + ChatLog.jsonString(events.session())
                     + ",\"latest\":" + events.latestId()
                     + ",\"resync\":" + resync
-                    + ",\"online\":" + online + "}\n\n");
+                    + ",\"online\":" + online
+                    + ",\"version\":" + ChatLog.jsonString(companion.version())
+                    + ",\"features\":" + JsonObj.array(companion.features()) + "}\n\n");
             while (!sub.dropped()) {
                 EventLog.Event e = sub.poll(HEARTBEAT_SECONDS, TimeUnit.SECONDS);
                 if (e == EventLog.END) {

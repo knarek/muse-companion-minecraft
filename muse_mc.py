@@ -2,7 +2,7 @@
 """Command-line client for the Muse Companion bridge.
 
 Usage:
-  muse_mc.py status
+  muse_mc.py status [--json]  one line (key=value pairs), or JSON with --json
   muse_mc.py spawn <player>
   muse_mc.py follow <player>
   muse_mc.py stop
@@ -284,7 +284,7 @@ def main() -> None:
         sys.exit(__doc__)
     cmd, args = sys.argv[1], sys.argv[2:]
     if cmd == "status":
-        print(call("/status"))
+        print(call("/status?format=json" if "--json" in args else "/status"))
     elif cmd in ("spawn", "follow"):
         if not args:
             sys.exit(f"usage: muse_mc.py {cmd} <player>")
