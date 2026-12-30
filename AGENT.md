@@ -49,6 +49,11 @@ Copy `muse_mc.py` from this repository to the server machine (for example
 ~/muse_mc.py chat --all        # last 100 player chat messages
 ```
 
+Exit codes: `0` ok, `1` the bridge rejected the command (the `error: ...`
+text is printed on stdout), `2` the bridge could not be reached. You can
+tell success from rejection without parsing the text; a rejected command
+never changes what you were doing.
+
 Notes:
 
 - `spawn` fails with "player not online" if the player is not in the game.

@@ -155,6 +155,10 @@ without a `data` object are unchanged from earlier versions.
 
 ## The `muse_mc.py` client
 
+Exit codes: `0` ok, `1` the bridge rejected the command (the `error: ...`
+text is printed), `2` the bridge is unreachable. Scripts do not need to
+parse the text.
+
 ```sh
 ./muse_mc.py status
 ./muse_mc.py status --json

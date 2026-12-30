@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Command-line client for the Muse Companion bridge.
 
+Exit codes: 0 ok, 1 the bridge rejected the command (the "error: ..." text is
+printed), 2 the bridge is unreachable. So scripts need not parse the text.
+
 Usage:
   muse_mc.py status [--json]  one line (key=value pairs), or JSON with --json
   muse_mc.py spawn <player>
@@ -87,6 +90,10 @@ def token() -> str:
              "or ~/.musecompanion.properties")
 
 
+EXIT_REJECTED = 1     # the bridge answered "error: ..." (command rejected)
+EXIT_UNREACHABLE = 2  # the bridge did not answer at all
+
+
 def call(path: str, body: bytes | None = None) -> str:
     url = os.environ.get("MUSE_MC_URL", "http://127.0.0.1:25580").rstrip("/") + path
     req = urllib.request.Request(url, data=body,
@@ -98,7 +105,15 @@ def call(path: str, body: bytes | None = None) -> str:
     except urllib.error.HTTPError as e:
         return e.read().decode().strip()
     except OSError as e:
-        sys.exit(f"error: could not reach the bridge ({e})")
+        print(f"error: could not reach the bridge ({e})", file=sys.stderr)
+        raise SystemExit(EXIT_UNREACHABLE)
+
+
+def show(result: str) -> None:
+    """Print the bridge's answer; exit 1 if it was a rejection ("error: ...")."""
+    print(result)
+    if result.startswith("error"):
+        raise SystemExit(EXIT_REJECTED)
 
 
 CHAT_STATE = Path.home() / ".muse-mc-chat-state"
@@ -111,7 +126,10 @@ def cmd_chat(show_all: bool) -> None:
             since = int(CHAT_STATE.read_text().strip() or 0)
         except ValueError:
             since = 0
-    data = json.loads(call(f"/chat?since={since}"))
+    raw = call(f"/chat?since={since}")
+    if raw.startswith("error"):
+        show(raw)  # prints it and exits 1; never parse an error as chat JSON
+    data = json.loads(raw)
     for m in data.get("messages", []):
         hora = time.strftime("%H:%M:%S", time.localtime(m["ts"] / 1000))
         print(f"[{m['id']}] {hora} {m['player']}: {m['text']}")
@@ -284,34 +302,34 @@ def main() -> None:
         sys.exit(__doc__)
     cmd, args = sys.argv[1], sys.argv[2:]
     if cmd == "status":
-        print(call("/status?format=json" if "--json" in args else "/status"))
+        show(call("/status?format=json" if "--json" in args else "/status"))
     elif cmd in ("spawn", "follow"):
         if not args:
             sys.exit(f"usage: muse_mc.py {cmd} <player>")
-        print(call(f"/{cmd}?player={urllib.parse.quote(args[0])}", b""))
+        show(call(f"/{cmd}?player={urllib.parse.quote(args[0])}", b""))
     elif cmd == "say":
         if not args:
             sys.exit("usage: muse_mc.py say <text...>")
-        print(call("/say", " ".join(args).encode()))
+        show(call("/say", " ".join(args).encode()))
     elif cmd in ("stop", "despawn"):
-        print(call(f"/{cmd}", b""))
+        show(call(f"/{cmd}", b""))
     elif cmd == "inventory":
-        print(call("/inventory"))
+        show(call("/inventory"))
     elif cmd == "equip":
         if not args:
             sys.exit("usage: muse_mc.py equip <slot-or-item>")
-        print(call(f"/equip?item={urllib.parse.quote(args[0])}", b""))
+        show(call(f"/equip?item={urllib.parse.quote(args[0])}", b""))
     elif cmd == "unequip":
         if not args:
             sys.exit("usage: muse_mc.py unequip <part>")
-        print(call(f"/unequip?part={urllib.parse.quote(args[0])}", b""))
+        show(call(f"/unequip?part={urllib.parse.quote(args[0])}", b""))
     elif cmd == "drop":
         if not args:
             sys.exit("usage: muse_mc.py drop <slot-or-item> [count]")
         q = f"/drop?item={urllib.parse.quote(args[0])}"
         if len(args) > 1:
             q += f"&count={urllib.parse.quote(args[1])}"
-        print(call(q, b""))
+        show(call(q, b""))
     elif cmd == "chat":
         cmd_chat("--all" in args)
     elif cmd == "events":

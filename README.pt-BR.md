@@ -155,6 +155,10 @@ anteriores.
 
 ## O cliente `muse_mc.py`
 
+Códigos de saída: `0` ok, `1` a ponte rejeitou o comando (o texto
+`error: ...` é impresso), `2` a ponte não respondeu. Scripts não precisam
+interpretar o texto.
+
 ```sh
 ./muse_mc.py status
 ./muse_mc.py status --json
