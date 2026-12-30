@@ -39,6 +39,7 @@ Copy `muse_mc.py` from this repository to the server machine (for example
 ~/muse_mc.py spawn <player>    # appear beside that player and follow them
 ~/muse_mc.py follow <player>   # change who you follow
 ~/muse_mc.py attack <target>   # player name, entity type (minecraft:zombie) or nearest-hostile
+~/muse_mc.py use               # right click with the item in your main hand (eat, drink, throw)
 ~/muse_mc.py stop              # cancel what you are doing, stay where you are
 ~/muse_mc.py say "<text>"      # speak in game chat as <CompanionName> text
 ~/muse_mc.py despawn           # leave the world
@@ -166,6 +167,13 @@ It will refuse (`error: ...`, nothing changes) to hit your owner, any player
 unless the server allows it, another companion, villagers/golems/pets and other
 protected types. `nearest-hostile` ignores creepers by default. Do not start a
 fight your user did not ask for or that endangers builds or villages.
+
+## Using what you hold
+
+`use` is a finite action too: `action_done` (`data.item`) or `action_failed`
+(`cannot_use`, `interrupted`). Equip the item first (`equip`). It does not open
+doors or chests, and bows are for `shoot`. You cannot starve, so eating is
+cosmetic. Afterwards you are idle: `follow` again if you were following.
 
 ## Conversation loop
 

@@ -9,6 +9,7 @@ Usage:
   muse_mc.py spawn <player>
   muse_mc.py follow <player>
   muse_mc.py attack <player|entity-type|nearest-hostile>   (see README: actions)
+  muse_mc.py use           right click with the item in the main hand (eat, drink, throw)
   muse_mc.py stop
   muse_mc.py say <text...>
   muse_mc.py despawn
@@ -308,6 +309,8 @@ def main() -> None:
         if not args:
             sys.exit(f"usage: muse_mc.py {cmd} <player>")
         show(call(f"/{cmd}?player={urllib.parse.quote(args[0])}", b""))
+    elif cmd == "use":
+        show(call("/use", b""))
     elif cmd == "attack":
         if not args:
             sys.exit("usage: muse_mc.py attack <player|entity-type|nearest-hostile>")

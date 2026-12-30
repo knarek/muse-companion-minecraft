@@ -72,6 +72,7 @@ Exigem permissão de operador:
 /muse spawn <player>    spawna ao lado de um jogador (e passa a segui-lo)
 /muse follow <player>   segue um jogador
 /muse attack <alvo>     ataca um jogador, um tipo de entidade (minecraft:zombie) ou nearest-hostile
+/muse use               clique direito com o item da mão principal (comer, beber, arremessar)
 /muse stop              para de seguir
 /muse say <texto>       fala no chat como <Nome> texto
 /muse despawn           remove o companheiro
@@ -95,6 +96,7 @@ ausente → `401`.
 | POST | `/spawn?player=Nome` | Spawna ao lado do jogador e passa a segui-lo |
 | POST | `/follow?player=Nome` | Segue o jogador (spawna se preciso) |
 | POST | `/attack?target=<jogador\|tipo\|nearest-hostile>` | Vai até o alvo e o golpeia até morrer; responde `ok: started attack id=N` |
+| POST | `/use` | Clique direito com o item da mão principal (comer, beber, arremessar); responde `ok: started use id=N` |
 | POST | `/stop` | Cancela o que o companheiro estiver fazendo (para de seguir, aborta uma ação em curso); ele fica onde está |
 | POST | `/say` | Fala no chat; o corpo da requisição é o texto |
 | POST | `/despawn` | Remove o companheiro |
@@ -182,6 +184,22 @@ Recusado de imediato, com `error: ...` e sem mexer na ação corrente: o dono
 `actions.allow-attack-players`), outro companheiro, pets domesticados,
 espectadores e os `actions.protected-types`. Sem nada ao alcance, a resposta é
 `error: no <alvo> within N blocks`.
+
+### Usar o item na mão
+
+O `use` faz o que um clique direito com o item da mão principal faria: comer ou
+beber (pela duração real), arremessar e assim por diante, pelo caminho normal de
+uso de item (cooldowns e ganchos de outros mods valem). É uma ação finita:
+o `action_done` traz `data.item`, ou `action_failed` com `cannot_use` (o item não
+faz nada quando usado) ou `interrupted` (o item da mão mudou no meio). Recusado
+de imediato com `error: ...`: mão vazia, item em cooldown e itens que precisam
+ficar pressionados para funcionar (arcos, escudos: o `shoot` é para arcos).
+Abrir portas, baús e outros blocos não faz parte do `use`.
+
+A fome do companheiro nunca baixa; por isso, antes de comer, uma barra cheia é
+reduzida em um ponto, senão o jogo recusaria qualquer comida comum. É cosmético:
+o companheiro não passa fome. Ao terminar, ele fica parado e não volta a seguir
+sozinho.
 
 ## O cliente `muse_mc.py`
 

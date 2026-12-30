@@ -151,6 +151,7 @@ public final class CompanionManager {
         }
         if (config.actionsEnabled) {
             f.add("attack");
+            f.add("use");
         }
         return f;
     }
@@ -273,6 +274,37 @@ public final class CompanionManager {
         long id = actions.start(new AttackAction(found.entity(), found.label()),
                 new CompanionContext(this, server));
         return "ok: started attack id=" + id;
+    }
+
+    /** Items that must be held down to work (bow, shield, spyglass) last longer than this. */
+    private static final int HOLD_TO_USE_TICKS = 1200;
+
+    /**
+     * POST /use: right click with the main-hand item (eat, drink, throw...).
+     * The cheap checks happen here, before the current action is touched;
+     * whether the item has any use at all is only known once it is tried, in
+     * the action (then it fails with reason cannot_use).
+     */
+    public synchronized String use(MinecraftServer server) {
+        if (!config.actionsEnabled) {
+            return "error: actions are disabled (actions.enabled=false)";
+        }
+        if (!isSpawned()) {
+            return "error: companion is not spawned";
+        }
+        ItemStack stack = companion.getMainHandItem();
+        if (stack.isEmpty()) {
+            return "error: nothing in the main hand (equip something first)";
+        }
+        String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+        if (companion.getCooldowns().isOnCooldown(stack.getItem())) {
+            return "error: " + itemId + " is on cooldown";
+        }
+        if (stack.getUseDuration(companion) >= HOLD_TO_USE_TICKS) {
+            return "error: " + itemId + " has to be held to be used (use shoot for a bow)";
+        }
+        long id = actions.start(new UseItemAction(itemId), new CompanionContext(this, server));
+        return "ok: started use id=" + id;
     }
 
     /** Cancels whatever the companion is doing; it stays where it is. */

@@ -73,6 +73,7 @@ Operator permission required:
 /muse spawn <player>    spawn beside a player (and follow them)
 /muse follow <player>   follow a player
 /muse attack <target>   attack a player, an entity type (minecraft:zombie) or nearest-hostile
+/muse use               right click with the item in the main hand (eat, drink, throw)
 /muse stop              stop following
 /muse say <text>        speak in chat as <Name> text
 /muse despawn           remove the companion
@@ -95,6 +96,7 @@ header `X-Muse-Token: <token>`. Wrong or missing token → `401`.
 | POST | `/spawn?player=Name` | Spawn beside that player and follow them |
 | POST | `/follow?player=Name` | Follow that player (spawns if needed) |
 | POST | `/attack?target=<player\|type\|nearest-hostile>` | Walk to the target and hit it until it dies; answers `ok: started attack id=N` |
+| POST | `/use` | Right click with the main-hand item (eat, drink, throw); answers `ok: started use id=N` |
 | POST | `/stop` | Cancel whatever the companion is doing (stop following, abort a running action); it stays where it is |
 | POST | `/say` | Speak in chat; request body is the text |
 | POST | `/despawn` | Remove the companion |
@@ -182,6 +184,22 @@ the owner (unless `actions.allow-attack-owner`), any player (unless
 `actions.allow-attack-players`), another companion, tamed pets, spectators and
 the `actions.protected-types`. With nothing in range the answer is
 `error: no <target> within N blocks`.
+
+### Using the held item
+
+`use` does what a right click with the main-hand item would: eat or drink it
+(for its real duration), throw it, and so on, through the normal item-use path
+(item cooldowns and other mods' hooks apply). It is a finite action: `action_done`
+carries `data.item`, or `action_failed` with `cannot_use` (the item does nothing
+when used) or `interrupted` (the held item changed meanwhile). Refused up front
+with `error: ...`: an empty hand, an item on cooldown, and items that must be
+held down to work (bows, shields: `shoot` is for bows). Opening doors, chests
+and other blocks is not part of `use`.
+
+The companion's hunger never goes down, so before eating a full food bar is
+lowered by one point; otherwise vanilla would refuse all ordinary food. It is
+cosmetic: the companion cannot starve. When the action ends it is idle and does
+not resume following by itself.
 
 ## The `muse_mc.py` client
 

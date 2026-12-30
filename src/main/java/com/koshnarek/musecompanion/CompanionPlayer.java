@@ -2,6 +2,8 @@ package com.koshnarek.musecompanion;
 
 import com.mojang.authlib.GameProfile;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeMap;
@@ -38,6 +40,23 @@ final class CompanionPlayer extends FakePlayer {
         }
         syncMainHandAttributes();
         getCooldowns().tick();
+    }
+
+    /**
+     * A right click with the main-hand item, through the game mode (cooldowns,
+     * other mods' right-click hooks and the item's own rules apply).
+     */
+    InteractionResult useMainHand() {
+        return gameMode.useItem(this, serverLevel(), getMainHandItem(), InteractionHand.MAIN_HAND);
+    }
+
+    /**
+     * Finishes the item being used (eating, drinking). Nothing ticks the
+     * companion, so the "use ticks" that would normally end it are counted by
+     * the action and this is called at the end.
+     */
+    void finishUsingHeldItem() {
+        completeUsingItem();
     }
 
     /**

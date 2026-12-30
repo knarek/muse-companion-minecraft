@@ -29,6 +29,11 @@ final class CompanionContext {
         return manager.entity();
     }
 
+    /** The companion's body, or null when not spawned. */
+    CompanionPlayer body() {
+        return manager.entity() instanceof CompanionPlayer body ? body : null;
+    }
+
     CompanionConfig config() {
         return manager.config();
     }

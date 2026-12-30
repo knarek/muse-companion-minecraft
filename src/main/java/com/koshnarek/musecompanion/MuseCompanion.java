@@ -164,6 +164,9 @@ public final class MuseCompanion {
                                 .executes(ctx -> reply(ctx.getSource(),
                                         companion().attack(ctx.getSource().getServer(),
                                                 StringArgumentType.getString(ctx, "target"))))))
+                .then(Commands.literal("use")
+                        .executes(ctx -> reply(ctx.getSource(),
+                                companion().use(ctx.getSource().getServer()))))
                 .then(Commands.literal("stop")
                         .executes(ctx -> reply(ctx.getSource(),
                                 companion().stop(ctx.getSource().getServer()))))
