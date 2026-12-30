@@ -9,6 +9,7 @@ import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Properties;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -34,6 +35,19 @@ import java.util.UUID;
  *   actions.timeout-seconds  longest a finite action (goto, attack...)
  *                    may run before it fails with reason "timeout"
  *                    (default 120; 1-3600)
+ *   actions.enabled  master switch for attack (and the other combat/use
+ *                    actions that follow); false = those commands answer
+ *                    an error (default true)
+ *   actions.allow-attack-owner    may attack its own owner (default false)
+ *   actions.allow-attack-players  may attack players at all (default false)
+ *   actions.target-radius  how far to look for a target given by entity
+ *                    type or "nearest-hostile" (default 16; 1-64)
+ *   actions.protected-types  comma-separated entity types that are never
+ *                    attacked even when asked for by type (default: villagers,
+ *                    golems, pets and mounts). Tamed pets are always spared.
+ *   actions.skip-creepers  nearest-hostile skips creepers, whose explosions
+ *                    break blocks (default true); asking for
+ *                    minecraft:creeper by type still works
  */
 public final class CompanionConfig {
     public final String token;
@@ -47,12 +61,25 @@ public final class CompanionConfig {
     public final int actionTimeoutSeconds;
     /** Empty when not configured (the manager then derives the owner). */
     public final String owner;
+    public final boolean actionsEnabled;
+    public final boolean allowAttackOwner;
+    public final boolean allowAttackPlayers;
+    public final int targetRadius;
+    public final Set<String> protectedTypes;
+    public final boolean skipCreepers;
+
+    private static final String DEFAULT_PROTECTED_TYPES = String.join(",",
+            "minecraft:villager", "minecraft:wandering_trader", "minecraft:iron_golem",
+            "minecraft:snow_golem", "minecraft:allay", "minecraft:cat", "minecraft:wolf",
+            "minecraft:parrot", "minecraft:horse", "minecraft:donkey", "minecraft:mule");
 
     private CompanionConfig(String token, int port, String companionName,
                             String skinValue, String skinSignature,
                             boolean pathfindingEnabled, boolean pickupEnabled,
                             boolean inventoryPersist, int actionTimeoutSeconds,
-                            String owner) {
+                            String owner, boolean actionsEnabled, boolean allowAttackOwner,
+                            boolean allowAttackPlayers, int targetRadius,
+                            Set<String> protectedTypes, boolean skipCreepers) {
         this.token = token;
         this.port = port;
         this.companionName = companionName;
@@ -63,6 +90,12 @@ public final class CompanionConfig {
         this.inventoryPersist = inventoryPersist;
         this.actionTimeoutSeconds = actionTimeoutSeconds;
         this.owner = owner;
+        this.actionsEnabled = actionsEnabled;
+        this.allowAttackOwner = allowAttackOwner;
+        this.allowAttackPlayers = allowAttackPlayers;
+        this.targetRadius = targetRadius;
+        this.protectedTypes = protectedTypes;
+        this.skipCreepers = skipCreepers;
     }
 
     public static CompanionConfig load(Logger log) throws IOException {
@@ -105,6 +138,21 @@ public final class CompanionConfig {
         }
         props.setProperty("owner", owner);
 
+        boolean actionsEnabled = ConfigValues.bool(props.getProperty("actions.enabled"), true);
+        boolean allowAttackOwner = ConfigValues.bool(props.getProperty("actions.allow-attack-owner"), false);
+        boolean allowAttackPlayers = ConfigValues.bool(props.getProperty("actions.allow-attack-players"), false);
+        int targetRadius = ConfigValues.intInRange(props.getProperty("actions.target-radius"), 1, 64, 16);
+        // Absent key = the defaults; a blank value = protect nothing (explicit).
+        Set<String> protectedTypes = ConfigValues.idSet(
+                props.getProperty("actions.protected-types", DEFAULT_PROTECTED_TYPES));
+        boolean skipCreepers = ConfigValues.bool(props.getProperty("actions.skip-creepers"), true);
+        props.setProperty("actions.enabled", Boolean.toString(actionsEnabled));
+        props.setProperty("actions.allow-attack-owner", Boolean.toString(allowAttackOwner));
+        props.setProperty("actions.allow-attack-players", Boolean.toString(allowAttackPlayers));
+        props.setProperty("actions.target-radius", Integer.toString(targetRadius));
+        props.setProperty("actions.protected-types", String.join(",", protectedTypes));
+        props.setProperty("actions.skip-creepers", Boolean.toString(skipCreepers));
+
         Files.createDirectories(file.getParent());
         try (OutputStream out = Files.newOutputStream(file)) {
             props.store(out, "Muse Companion - local bridge. Do NOT share the token.");
@@ -117,7 +165,8 @@ public final class CompanionConfig {
         }
         log.info("[MuseCompanion] Companion name '{}', bridge port {}", name, port);
         return new CompanionConfig(token, port, name, skinValue, skinSignature, pathfinding, pickup,
-                persist, actionTimeout, owner);
+                persist, actionTimeout, owner, actionsEnabled, allowAttackOwner,
+                allowAttackPlayers, targetRadius, protectedTypes, skipCreepers);
     }
 
     private static int parsePort(String raw) {

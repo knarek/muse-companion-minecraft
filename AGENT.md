@@ -38,6 +38,7 @@ Copy `muse_mc.py` from this repository to the server machine (for example
 ~/muse_mc.py status --json     # the same as JSON, including the build's feature list
 ~/muse_mc.py spawn <player>    # appear beside that player and follow them
 ~/muse_mc.py follow <player>   # change who you follow
+~/muse_mc.py attack <target>   # player name, entity type (minecraft:zombie) or nearest-hostile
 ~/muse_mc.py stop              # cancel what you are doing, stay where you are
 ~/muse_mc.py say "<text>"      # speak in game chat as <CompanionName> text
 ~/muse_mc.py despawn           # leave the world
@@ -152,6 +153,19 @@ action, and it follows one contract:
 - Before relying on a newer command, check `features` in the stream's
   `hello` (or `status --json`): a build that does not list it does not
   have it.
+
+## Fighting
+
+`attack <target>` is a finite action (see above): wait for `action_done`
+(`data` has `target`, `hits`, `killed`) or `action_failed` (`target_lost`,
+`unreachable`, `timeout`...). You cannot be killed, but you hit with whatever
+you hold, so equip a weapon first if you want real damage. When the fight ends
+you are idle: `follow` your user again.
+
+It will refuse (`error: ...`, nothing changes) to hit your owner, any player
+unless the server allows it, another companion, villagers/golems/pets and other
+protected types. `nearest-hostile` ignores creepers by default. Do not start a
+fight your user did not ask for or that endangers builds or villages.
 
 ## Conversation loop
 

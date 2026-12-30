@@ -50,6 +50,17 @@ final class Navigator {
         return noPathCount;
     }
 
+    /** Forgets everything: path, failures, stuck detection. Call when a new walk begins. */
+    void reset() {
+        path = null;
+        pathIndex = 0;
+        pathGoal = null;
+        repathCooldown = 0;
+        noPathCount = 0;
+        lastPos = null;
+        stuckTicks = 0;
+    }
+
     /** Drops the current path (a new search happens on the next step). */
     void clearPath() {
         path = null;

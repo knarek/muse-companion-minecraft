@@ -48,6 +48,11 @@ final class FollowAction implements Action<CompanionContext> {
     }
 
     @Override
+    public void start(CompanionContext ctx) {
+        ctx.navigator().reset(); // failures left over from another action must not trigger teleports
+    }
+
+    @Override
     public ActionResult tick(CompanionContext ctx) {
         ServerPlayer target = ctx.server().getPlayerList().getPlayerByName(targetName);
         if (target == null) {

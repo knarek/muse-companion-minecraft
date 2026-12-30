@@ -8,6 +8,7 @@ Usage:
   muse_mc.py status [--json]  one line (key=value pairs), or JSON with --json
   muse_mc.py spawn <player>
   muse_mc.py follow <player>
+  muse_mc.py attack <player|entity-type|nearest-hostile>   (see README: actions)
   muse_mc.py stop
   muse_mc.py say <text...>
   muse_mc.py despawn
@@ -307,6 +308,10 @@ def main() -> None:
         if not args:
             sys.exit(f"usage: muse_mc.py {cmd} <player>")
         show(call(f"/{cmd}?player={urllib.parse.quote(args[0])}", b""))
+    elif cmd == "attack":
+        if not args:
+            sys.exit("usage: muse_mc.py attack <player|entity-type|nearest-hostile>")
+        show(call(f"/attack?target={urllib.parse.quote(args[0])}", b""))
     elif cmd == "say":
         if not args:
             sys.exit("usage: muse_mc.py say <text...>")

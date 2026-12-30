@@ -53,6 +53,12 @@ servidor, e clientes sem ele entram normalmente.
 | `inventory.persist` | `true` | Salvar o inventário em `<world>/musecompanion-inventory.nbt` para sobreviver a restarts do servidor. `false` = só em memória. |
 | `owner` | vazio | Jogador dono do companheiro (opcional, mesmas regras de `companion.name`). Vazio = o último jogador perto de quem ele nasceu ou que ele foi mandado seguir. |
 | `actions.timeout-seconds` | `120` | Tempo máximo de uma ação finita antes de falhar com motivo `timeout` (1-3600). |
+| `actions.enabled` | `true` | Chave geral dos comandos de combate (`attack`); `false` faz com que respondam erro. |
+| `actions.allow-attack-owner` | `false` | Se o companheiro pode atacar o próprio dono. |
+| `actions.allow-attack-players` | `false` | Se o companheiro pode atacar jogadores. |
+| `actions.target-radius` | `16` | Até onde (blocos) procurar um alvo dado por tipo de entidade ou `nearest-hostile` (1-64). |
+| `actions.protected-types` | aldeões, golems, pets, montarias | Tipos de entidade separados por vírgula que nunca são atacados, nem quando pedidos por tipo. Pets domesticados são sempre poupados. Vazio = não proteger nada. |
+| `actions.skip-creepers` | `true` | `nearest-hostile` ignora creepers (a explosão quebra blocos); `attack minecraft:creeper` continua funcionando. |
 
 Para uma skin customizada, gere uma propriedade `textures` assinada para o
 PNG da sua skin com um serviço como o [MineSkin](https://mineskin.org) e
@@ -65,6 +71,7 @@ Exigem permissão de operador:
 ```
 /muse spawn <player>    spawna ao lado de um jogador (e passa a segui-lo)
 /muse follow <player>   segue um jogador
+/muse attack <alvo>     ataca um jogador, um tipo de entidade (minecraft:zombie) ou nearest-hostile
 /muse stop              para de seguir
 /muse say <texto>       fala no chat como <Nome> texto
 /muse despawn           remove o companheiro
@@ -87,6 +94,7 @@ ausente → `401`.
 | GET | `/status?format=json` | O mesmo em JSON (`spawned`, `mode`, `action`, `owner`, `version`, `features` e, enquanto spawnado, `dim`, `pos`, `follow`) |
 | POST | `/spawn?player=Nome` | Spawna ao lado do jogador e passa a segui-lo |
 | POST | `/follow?player=Nome` | Segue o jogador (spawna se preciso) |
+| POST | `/attack?target=<jogador\|tipo\|nearest-hostile>` | Vai até o alvo e o golpeia até morrer; responde `ok: started attack id=N` |
 | POST | `/stop` | Cancela o que o companheiro estiver fazendo (para de seguir, aborta uma ação em curso); ele fica onde está |
 | POST | `/say` | Fala no chat; o corpo da requisição é o texto |
 | POST | `/despawn` | Remove o companheiro |
@@ -152,6 +160,28 @@ comando foi aceito; este evento vem antes de qualquer coisa da ação nova),
 `despawned` ou `error`. Um comando rejeitado (`error: ...`) não mexe na ação
 corrente. Eventos sem o objeto `data` são iguais aos das versões
 anteriores.
+
+### Atacar
+
+O `attack` aceita o nome de um jogador, um tipo de entidade (`minecraft:zombie`,
+ou só `zombie`) ou `nearest-hostile`. Uma palavra solta é um jogador se alguém
+online tiver esse nome; senão, é um tipo de entidade. O companheiro caminha até
+o alvo (o mesmo A* do follow), olha para ele e o golpeia com a mão principal,
+usando o que estiver segurando: dano, encantamentos, knockback, o cooldown real
+da arma e as proteções de outros mods funcionam como no golpe de um jogador.
+Ele é invulnerável, então uma luta não o mata.
+
+A ação termina com `action_done` quando o alvo morre (`data`: `target`, `hits`,
+`killed`), ou com `action_failed`: `target_lost` (o alvo saiu, desconectou,
+mudou de dimensão ou sumiu) ou `unreachable` (não há caminho), além dos motivos
+comuns acima. Ao terminar, o companheiro fica parado: ele não volta a seguir
+sozinho.
+
+Recusado de imediato, com `error: ...` e sem mexer na ação corrente: o dono
+(salvo `actions.allow-attack-owner`), qualquer jogador (salvo
+`actions.allow-attack-players`), outro companheiro, pets domesticados,
+espectadores e os `actions.protected-types`. Sem nada ao alcance, a resposta é
+`error: no <alvo> within N blocks`.
 
 ## O cliente `muse_mc.py`
 

@@ -149,6 +149,9 @@ public final class CompanionManager {
         if (config.pathfindingEnabled) {
             f.add("pathfinding");
         }
+        if (config.actionsEnabled) {
+            f.add("attack");
+        }
         return f;
     }
 
@@ -245,6 +248,33 @@ public final class CompanionManager {
         return navigator;
     }
 
+    /**
+     * POST /attack?target=...: walk to the target and hit it until it dies.
+     * Everything that can be refused is refused before the current action is
+     * touched (a rejected command changes nothing).
+     */
+    public synchronized String attack(MinecraftServer server, String rawTarget) {
+        if (!config.actionsEnabled) {
+            return "error: actions are disabled (actions.enabled=false)";
+        }
+        if (!isSpawned()) {
+            return "error: companion is not spawned";
+        }
+        TargetSpec spec;
+        try {
+            spec = TargetSpec.parse(rawTarget);
+        } catch (IllegalArgumentException e) {
+            return "error: " + e.getMessage();
+        }
+        Targets.Found found = Targets.resolve(this, server, companion, spec);
+        if (found.error() != null) {
+            return "error: " + found.error();
+        }
+        long id = actions.start(new AttackAction(found.entity(), found.label()),
+                new CompanionContext(this, server));
+        return "ok: started attack id=" + id;
+    }
+
     /** Cancels whatever the companion is doing; it stays where it is. */
     public synchronized String stop(MinecraftServer server) {
         actions.stop(new CompanionContext(this, server));
@@ -295,6 +325,9 @@ public final class CompanionManager {
             return;
         }
         pickupNearby(server);
+        if (companion instanceof CompanionPlayer body) {
+            body.tickPassive(); // attack cooldown, held-item attributes, item cooldowns
+        }
         actions.tick(new CompanionContext(this, server));
     }
 
@@ -792,7 +825,7 @@ public final class CompanionManager {
      * connection.channel() == null.
      */
     private FakePlayer newCompanion(ServerLevel level) {
-        FakePlayer player = new FakePlayer(level, profile());
+        FakePlayer player = new CompanionPlayer(level, profile());
         connection = new MuseConnection();
         player.connection = new MuseConnection.Listener(level.getServer(), connection, player);
         return player;

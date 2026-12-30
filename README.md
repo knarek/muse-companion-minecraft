@@ -54,6 +54,12 @@ server-only, and clients without it can join normally.
 | `inventory.persist` | `true` | Save the inventory to `<world>/musecompanion-inventory.nbt` so it survives server restarts. `false` = memory only. |
 | `owner` | empty | Player the companion belongs to (optional, same rules as `companion.name`). Empty = the last player it was spawned near or told to follow. |
 | `actions.timeout-seconds` | `120` | Longest a finite action may run before it fails with reason `timeout` (1-3600). |
+| `actions.enabled` | `true` | Master switch for combat commands (`attack`); `false` makes them answer an error. |
+| `actions.allow-attack-owner` | `false` | Whether the companion may attack its own owner. |
+| `actions.allow-attack-players` | `false` | Whether the companion may attack players at all. |
+| `actions.target-radius` | `16` | How far (blocks) to look for a target given by entity type or `nearest-hostile` (1-64). |
+| `actions.protected-types` | villagers, golems, pets, mounts | Comma-separated entity types that are never attacked, even when asked for by type. Tamed pets are always spared. Blank = protect nothing. |
+| `actions.skip-creepers` | `true` | `nearest-hostile` ignores creepers (their explosions break blocks); `attack minecraft:creeper` still works. |
 
 For a custom skin, generate a signed textures property for your skin PNG
 with a service such as [MineSkin](https://mineskin.org) and paste both
@@ -66,6 +72,7 @@ Operator permission required:
 ```
 /muse spawn <player>    spawn beside a player (and follow them)
 /muse follow <player>   follow a player
+/muse attack <target>   attack a player, an entity type (minecraft:zombie) or nearest-hostile
 /muse stop              stop following
 /muse say <text>        speak in chat as <Name> text
 /muse despawn           remove the companion
@@ -87,6 +94,7 @@ header `X-Muse-Token: <token>`. Wrong or missing token → `401`.
 | GET | `/status?format=json` | The same as JSON (`spawned`, `mode`, `action`, `owner`, `version`, `features`, and `dim`, `pos`, `follow` while spawned) |
 | POST | `/spawn?player=Name` | Spawn beside that player and follow them |
 | POST | `/follow?player=Name` | Follow that player (spawns if needed) |
+| POST | `/attack?target=<player\|type\|nearest-hostile>` | Walk to the target and hit it until it dies; answers `ok: started attack id=N` |
 | POST | `/stop` | Cancel whatever the companion is doing (stop following, abort a running action); it stays where it is |
 | POST | `/say` | Speak in chat; request body is the text |
 | POST | `/despawn` | Remove the companion |
@@ -152,6 +160,28 @@ data: {"session":"4dd3ce18","id":58,"ts":1766500004000,"type":"action_failed","p
 anything from the new action), `despawned`, or `error`. A command that is
 rejected (`error: ...`) leaves the current action untouched. Events
 without a `data` object are unchanged from earlier versions.
+
+### Attacking
+
+`attack` takes a player name, an entity type (`minecraft:zombie`, or just
+`zombie`) or `nearest-hostile`. A bare word is a player if someone online has
+that name, otherwise an entity type. The companion walks up to the target
+(same A* as following), looks at it and hits it with the main hand, using
+whatever it holds: damage, enchantments, knockback, the weapon's real cooldown
+and other mods' protection hooks all behave as for a player's hit. It is
+invulnerable, so a fight cannot kill it.
+
+The action ends with `action_done` when the target is dead (`data`: `target`,
+`hits`, `killed`), or with `action_failed`: `target_lost` (it left, logged off,
+changed dimension or vanished) or `unreachable` (no way to it), plus the
+common reasons above. When it ends, the companion is idle: it does not go back
+to following by itself.
+
+Refused up front, with `error: ...` and without touching the current action:
+the owner (unless `actions.allow-attack-owner`), any player (unless
+`actions.allow-attack-players`), another companion, tamed pets, spectators and
+the `actions.protected-types`. With nothing in range the answer is
+`error: no <target> within N blocks`.
 
 ## The `muse_mc.py` client
 
