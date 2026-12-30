@@ -21,6 +21,7 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.Equipable;
+import net.minecraft.world.item.BowItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.level.storage.LevelResource;
@@ -152,6 +153,7 @@ public final class CompanionManager {
         if (config.actionsEnabled) {
             f.add("attack");
             f.add("use");
+            f.add("shoot");
         }
         return f;
     }
@@ -305,6 +307,47 @@ public final class CompanionManager {
         }
         long id = actions.start(new UseItemAction(itemId), new CompanionContext(this, server));
         return "ok: started use id=" + id;
+    }
+
+    /**
+     * POST /shoot?target=...: draw the bow in the main hand and release one
+     * arrow at the target. Everything that can be refused is refused here,
+     * before the current action is touched.
+     */
+    public synchronized String shoot(MinecraftServer server, String rawTarget) {
+        if (!config.actionsEnabled) {
+            return "error: actions are disabled (actions.enabled=false)";
+        }
+        if (!isSpawned()) {
+            return "error: companion is not spawned";
+        }
+        ItemStack bow = companion.getMainHandItem();
+        if (!(bow.getItem() instanceof BowItem)) {
+            return "error: hold a bow in the main hand (crossbows are not supported yet)";
+        }
+        if (companion.getCooldowns().isOnCooldown(bow.getItem())) {
+            return "error: the bow is on cooldown";
+        }
+        if (!companion.hasInfiniteMaterials() && companion.getProjectile(bow).isEmpty()) {
+            return "error: no arrows in the inventory";
+        }
+        TargetSpec spec;
+        try {
+            spec = TargetSpec.parse(rawTarget);
+        } catch (IllegalArgumentException e) {
+            return "error: " + e.getMessage();
+        }
+        Targets.Found found = Targets.resolve(this, server, companion, spec);
+        if (found.error() != null) {
+            return "error: " + found.error();
+        }
+        String problem = ShootAction.problem(companion, found.entity());
+        if (problem != null) {
+            return "error: " + problem;
+        }
+        long id = actions.start(new ShootAction(found.entity(), found.label()),
+                new CompanionContext(this, server));
+        return "ok: started shoot id=" + id;
     }
 
     /** Cancels whatever the companion is doing; it stays where it is. */

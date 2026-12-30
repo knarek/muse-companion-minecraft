@@ -39,6 +39,7 @@ Copy `muse_mc.py` from this repository to the server machine (for example
 ~/muse_mc.py spawn <player>    # appear beside that player and follow them
 ~/muse_mc.py follow <player>   # change who you follow
 ~/muse_mc.py attack <target>   # player name, entity type (minecraft:zombie) or nearest-hostile
+~/muse_mc.py shoot <target>    # draw your bow and fire one arrow (same targets as attack)
 ~/muse_mc.py use               # right click with the item in your main hand (eat, drink, throw)
 ~/muse_mc.py stop              # cancel what you are doing, stay where you are
 ~/muse_mc.py say "<text>"      # speak in game chat as <CompanionName> text
@@ -167,6 +168,14 @@ It will refuse (`error: ...`, nothing changes) to hit your owner, any player
 unless the server allows it, another companion, villagers/golems/pets and other
 protected types. `nearest-hostile` ignores creepers by default. Do not start a
 fight your user did not ask for or that endangers builds or villages.
+
+## Shooting
+
+`shoot <target>` needs a bow in your main hand and an arrow in your inventory
+(`equip` the bow). It fires one arrow and stays where you are; `action_done`
+means the arrow was released, **not** that it hit, so send it again if you want
+another. It follows the same safety rules as `attack`. Targets beyond 48 blocks
+or out of sight are refused (`error: ...`), and moving targets can be missed.
 
 ## Using what you hold
 

@@ -72,6 +72,7 @@ Exigem permissão de operador:
 /muse spawn <player>    spawna ao lado de um jogador (e passa a segui-lo)
 /muse follow <player>   segue um jogador
 /muse attack <alvo>     ataca um jogador, um tipo de entidade (minecraft:zombie) ou nearest-hostile
+/muse shoot <alvo>      puxa o arco da mão principal e dispara uma flecha no alvo
 /muse use               clique direito com o item da mão principal (comer, beber, arremessar)
 /muse stop              para de seguir
 /muse say <texto>       fala no chat como <Nome> texto
@@ -96,6 +97,7 @@ ausente → `401`.
 | POST | `/spawn?player=Nome` | Spawna ao lado do jogador e passa a segui-lo |
 | POST | `/follow?player=Nome` | Segue o jogador (spawna se preciso) |
 | POST | `/attack?target=<jogador\|tipo\|nearest-hostile>` | Vai até o alvo e o golpeia até morrer; responde `ok: started attack id=N` |
+| POST | `/shoot?target=<jogador\|tipo\|nearest-hostile>` | Puxa o arco e dispara uma flecha no alvo; responde `ok: started shoot id=N` |
 | POST | `/use` | Clique direito com o item da mão principal (comer, beber, arremessar); responde `ok: started use id=N` |
 | POST | `/stop` | Cancela o que o companheiro estiver fazendo (para de seguir, aborta uma ação em curso); ele fica onde está |
 | POST | `/say` | Fala no chat; o corpo da requisição é o texto |
@@ -184,6 +186,23 @@ Recusado de imediato, com `error: ...` e sem mexer na ação corrente: o dono
 `actions.allow-attack-players`), outro companheiro, pets domesticados,
 espectadores e os `actions.protected-types`. Sem nada ao alcance, a resposta é
 `error: no <alvo> within N blocks`.
+
+### Atirar
+
+O `shoot` aceita os mesmos alvos do `attack` (e as mesmas regras de segurança),
+mas dispara uma única flecha em vez de caminhar até o alvo: precisa de um arco
+na mão principal e de uma flecha no inventário (Infinity funciona), de um alvo a
+até 48 blocos e em linha de visão. O companheiro fica parado, puxa o arco pelos
+20 ticks completos acompanhando o alvo e solta. A mira compensa gravidade e
+arrasto; ela não antecipa o movimento, então alvos em movimento podem ser
+errados. Bestas ainda não são suportadas.
+
+`action_done` (`data`: `target`, `charge`) significa que a flecha foi **solta**,
+e não que acertou. `action_failed`: `cannot_use`, `interrupted` (o item da mão
+mudou), `target_lost`, `no_line_of_sight`, `out_of_range`, além dos motivos
+comuns. Recusado de imediato com `error: ...`: sem arco, sem flechas, arco em
+cooldown, alvo longe demais ou fora de visão, e tudo que o `attack` recusa. Para
+atirar de novo, envie o comando outra vez.
 
 ### Usar o item na mão
 

@@ -73,6 +73,7 @@ Operator permission required:
 /muse spawn <player>    spawn beside a player (and follow them)
 /muse follow <player>   follow a player
 /muse attack <target>   attack a player, an entity type (minecraft:zombie) or nearest-hostile
+/muse shoot <target>    draw the bow in the main hand and fire one arrow at a target
 /muse use               right click with the item in the main hand (eat, drink, throw)
 /muse stop              stop following
 /muse say <text>        speak in chat as <Name> text
@@ -96,6 +97,7 @@ header `X-Muse-Token: <token>`. Wrong or missing token → `401`.
 | POST | `/spawn?player=Name` | Spawn beside that player and follow them |
 | POST | `/follow?player=Name` | Follow that player (spawns if needed) |
 | POST | `/attack?target=<player\|type\|nearest-hostile>` | Walk to the target and hit it until it dies; answers `ok: started attack id=N` |
+| POST | `/shoot?target=<player\|type\|nearest-hostile>` | Draw the bow and fire one arrow at the target; answers `ok: started shoot id=N` |
 | POST | `/use` | Right click with the main-hand item (eat, drink, throw); answers `ok: started use id=N` |
 | POST | `/stop` | Cancel whatever the companion is doing (stop following, abort a running action); it stays where it is |
 | POST | `/say` | Speak in chat; request body is the text |
@@ -184,6 +186,23 @@ the owner (unless `actions.allow-attack-owner`), any player (unless
 `actions.allow-attack-players`), another companion, tamed pets, spectators and
 the `actions.protected-types`. With nothing in range the answer is
 `error: no <target> within N blocks`.
+
+### Shooting
+
+`shoot` takes the same targets as `attack` (and the same safety rules), but
+fires a single arrow instead of walking up: it needs a bow in the main hand and
+an arrow in the inventory (Infinity works), a target within 48 blocks and in
+line of sight. The companion stands still, draws for the full 20 ticks while
+tracking the target, and releases. The aim allows for gravity and drag; it does
+not lead a moving target, so those can be missed. Crossbows are not supported
+yet.
+
+`action_done` (`data`: `target`, `charge`) means the arrow was **released**, not
+that it hit. `action_failed`: `cannot_use`, `interrupted` (the held item
+changed), `target_lost`, `no_line_of_sight`, `out_of_range`, plus the common
+reasons. Refused up front with `error: ...`: no bow, no arrows, bow on
+cooldown, target too far or not in sight, plus everything `attack` refuses.
+Shoot again by sending the command again.
 
 ### Using the held item
 

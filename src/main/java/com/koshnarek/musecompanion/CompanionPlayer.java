@@ -51,6 +51,17 @@ final class CompanionPlayer extends FakePlayer {
     }
 
     /**
+     * Releases a drawn bow as if it had been drawn for {@code chargeTicks}
+     * ticks (the item use timer does not run, so the draw time is counted by
+     * the action), then stops using it.
+     */
+    void releaseBow(int chargeTicks) {
+        ItemStack stack = getMainHandItem();
+        stack.releaseUsing(level(), this, stack.getUseDuration(this) - chargeTicks);
+        stopUsingItem();
+    }
+
+    /**
      * Finishes the item being used (eating, drinking). Nothing ticks the
      * companion, so the "use ticks" that would normally end it are counted by
      * the action and this is called at the end.
