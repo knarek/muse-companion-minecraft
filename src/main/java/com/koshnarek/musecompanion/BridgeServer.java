@@ -118,6 +118,11 @@ public final class BridgeServer {
                 return;
             }
             String body = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            if ("/nearby".equals(path)) {
+                String json = onServer(() -> companion.nearbyJson(q.get("category")));
+                respond(ex, 200, json, "application/json; charset=utf-8");
+                return;
+            }
             if ("/inventory".equals(path)) {
                 String json = onServer(companion::inventoryJson);
                 respond(ex, 200, json, "application/json; charset=utf-8");

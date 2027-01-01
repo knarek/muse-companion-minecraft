@@ -12,7 +12,6 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.entity.monster.Creeper;
-import net.minecraft.world.entity.monster.Enemy;
 import net.neoforged.neoforge.common.util.FakePlayer;
 
 /**
@@ -45,7 +44,7 @@ final class Targets {
         switch (spec.kind()) {
             case NEAREST_HOSTILE:
                 return nearest(level, self, config, "hostile mob",
-                        e -> e instanceof Enemy && !(config.skipCreepers && e instanceof Creeper));
+                        e -> EntityKinds.category(e).equals("hostile") && !(config.skipCreepers && e instanceof Creeper));
             case PLAYER_OR_TYPE:
                 ServerPlayer player = server.getPlayerList().getPlayerByName(spec.value());
                 if (player != null) {

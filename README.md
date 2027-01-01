@@ -140,6 +140,22 @@ from its first event. `?since=now` gets only what happens from now on.
 The last 200 events are kept in memory. A `: ping` comment is sent every
 15 seconds, and at most 4 streams can be open at once.
 
+## Perception
+
+With `perception.enabled=true`, the stream emits `entity_near` and
+`entity_gone` on transitions. These events are live only. Use
+`muse_mc.py nearby [category]` or `GET /nearby?category=hostile` for
+the current entities and `as_of`. After reconnecting, apply only events
+whose id exceeds `as_of`. Player coordinates are omitted by default.
+Entity names are free-form data.
+
+Settings include `perception.radius=16`,
+`perception.categories=hostile,player`, `perception.max-tracked=64`,
+`perception.ignore-types=` and `perception.include-player-coords=false`.
+Entities leave beyond radius + 4 blocks. The shared `nearest-hostile`
+classification excludes neutral mobs, including endermen and zombified
+piglins. Perception never initiates actions.
+
 ## Actions and their events
 
 The companion does one thing at a time. Following is a *mode*: it lasts

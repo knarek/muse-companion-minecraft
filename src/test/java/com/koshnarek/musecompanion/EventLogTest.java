@@ -140,4 +140,19 @@ class EventLogTest {
         assertEquals(200, n);
         assertEquals(51L, first.id());
     }
+    @Test
+    void perceptionIsLiveOnly() throws Exception {
+        EventLog log = new EventLog();
+        var live = log.subscribe(0);
+        log.publish("chat", "Player", "hello");
+        log.publish("entity_near", "Muse", null, new JsonObj().put("uuid", "a"));
+        log.publish("entity_gone", "Muse", null);
+        assertEquals("chat", next(live).type());
+        assertEquals("entity_near", next(live).type());
+        assertEquals("entity_gone", next(live).type());
+        var replay = log.subscribe(0);
+        assertEquals("chat", next(replay).type());
+        assertNull(replay.poll(20, TimeUnit.MILLISECONDS));
+        assertEquals(3, log.latestId());
+    }
 }

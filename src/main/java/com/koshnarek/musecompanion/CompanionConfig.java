@@ -67,6 +67,9 @@ public final class CompanionConfig {
     public final int targetRadius;
     public final Set<String> protectedTypes;
     public final boolean skipCreepers;
+    public final boolean perceptionEnabled, includePlayerCoords;
+    public final int perceptionRadius, maxTracked;
+    public final Set<String> perceptionCategories, perceptionIgnoreTypes;
 
     private static final String DEFAULT_PROTECTED_TYPES = String.join(",",
             "minecraft:villager", "minecraft:wandering_trader", "minecraft:iron_golem",
@@ -79,7 +82,10 @@ public final class CompanionConfig {
                             boolean inventoryPersist, int actionTimeoutSeconds,
                             String owner, boolean actionsEnabled, boolean allowAttackOwner,
                             boolean allowAttackPlayers, int targetRadius,
-                            Set<String> protectedTypes, boolean skipCreepers) {
+                            Set<String> protectedTypes, boolean skipCreepers,
+                            boolean perceptionEnabled, int perceptionRadius, int maxTracked,
+                            Set<String> perceptionCategories, Set<String> perceptionIgnoreTypes,
+                            boolean includePlayerCoords) {
         this.token = token;
         this.port = port;
         this.companionName = companionName;
@@ -96,6 +102,12 @@ public final class CompanionConfig {
         this.targetRadius = targetRadius;
         this.protectedTypes = protectedTypes;
         this.skipCreepers = skipCreepers;
+        this.perceptionEnabled = perceptionEnabled;
+        this.perceptionRadius = perceptionRadius;
+        this.maxTracked = maxTracked;
+        this.perceptionCategories = perceptionCategories;
+        this.perceptionIgnoreTypes = perceptionIgnoreTypes;
+        this.includePlayerCoords = includePlayerCoords;
     }
 
     public static CompanionConfig load(Logger log) throws IOException {
@@ -153,6 +165,34 @@ public final class CompanionConfig {
         props.setProperty("actions.protected-types", String.join(",", protectedTypes));
         props.setProperty("actions.skip-creepers", Boolean.toString(skipCreepers));
 
+        boolean perception = ConfigValues.bool(props.getProperty("perception.enabled"), true);
+        int radius = 16;
+        try {
+            radius = Integer.parseInt(props.getProperty("perception.radius", "16").strip());
+            if (radius < 4 || radius > 64) {
+                log.warn("[MuseCompanion] perception.radius outside 4-64, clamping");
+                radius = Math.max(4, Math.min(64, radius));
+            }
+        } catch (NumberFormatException e) {
+            log.warn("[MuseCompanion] Invalid perception.radius, using 16");
+            radius = 16;
+        }
+        int maxTracked = ConfigValues.intInRange(props.getProperty("perception.max-tracked"), 1, 4096, 64);
+        Set<String> categories = new java.util.LinkedHashSet<>();
+        for (String part : props.getProperty("perception.categories", "hostile,player").split(",")) {
+            String category = part.strip().toLowerCase(java.util.Locale.ROOT);
+            if (Set.of("player", "neutral", "hostile", "passive", "item", "other").contains(category)) {
+                categories.add(category);
+            }
+        }
+        Set<String> ignore = ConfigValues.idSet(props.getProperty("perception.ignore-types", ""));
+        boolean coords = ConfigValues.bool(props.getProperty("perception.include-player-coords"), false);
+        props.setProperty("perception.enabled", Boolean.toString(perception));
+        props.setProperty("perception.radius", Integer.toString(radius));
+        props.setProperty("perception.max-tracked", Integer.toString(maxTracked));
+        props.setProperty("perception.categories", String.join(",", categories));
+        props.setProperty("perception.ignore-types", String.join(",", ignore));
+        props.setProperty("perception.include-player-coords", Boolean.toString(coords));
         Files.createDirectories(file.getParent());
         try (OutputStream out = Files.newOutputStream(file)) {
             props.store(out, "Muse Companion - local bridge. Do NOT share the token.");
@@ -166,7 +206,8 @@ public final class CompanionConfig {
         log.info("[MuseCompanion] Companion name '{}', bridge port {}", name, port);
         return new CompanionConfig(token, port, name, skinValue, skinSignature, pathfinding, pickup,
                 persist, actionTimeout, owner, actionsEnabled, allowAttackOwner,
-                allowAttackPlayers, targetRadius, protectedTypes, skipCreepers);
+                allowAttackPlayers, targetRadius, protectedTypes, skipCreepers,
+                perception, radius, maxTracked, categories, ignore, coords);
     }
 
     private static int parsePort(String raw) {

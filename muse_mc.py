@@ -15,6 +15,7 @@ Usage:
   muse_mc.py say <text...>
   muse_mc.py despawn
   muse_mc.py inventory     list items, armor and hands (JSON)
+  muse_mc.py nearby [category]  tracked entities (JSON)
   muse_mc.py equip <slot-or-item>   wear armor/clothing or hold an item
   muse_mc.py unequip <helmet|chest|legs|feet|mainhand|offhand>
   muse_mc.py drop <slot-or-item> [count]
@@ -326,6 +327,9 @@ def main() -> None:
         show(call("/say", " ".join(args).encode()))
     elif cmd in ("stop", "despawn"):
         show(call(f"/{cmd}", b""))
+    elif cmd == "nearby":
+        query = "?category=" + urllib.parse.quote(args[0], safe="") if args else ""
+        show(call("/nearby" + query))
     elif cmd == "inventory":
         show(call("/inventory"))
     elif cmd == "equip":

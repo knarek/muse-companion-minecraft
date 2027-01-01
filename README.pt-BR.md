@@ -141,6 +141,22 @@ sessão retoma sem perder nada; uma sessão diferente responde
 eventos ficam em memória. Um comentário `: ping` sai a cada 15 segundos, e
 no máximo 4 streams podem ficar abertos ao mesmo tempo.
 
+## Percepção
+
+Com `perception.enabled=true`, o stream envia `entity_near` e
+`entity_gone` nas transições. Esses eventos são apenas ao vivo.
+Use `muse_mc.py nearby [categoria]` ou `GET /nearby?category=hostile`
+para obter as entidades atuais e o campo `as_of`. Ao reconectar,
+aplique apenas eventos com id maior que `as_of`. Coordenadas de
+jogadores são omitidas por padrão. Nomes de entidades são dados livres.
+
+As configurações são `perception.radius=16`,
+`perception.categories=hostile,player`, `perception.max-tracked=64`,
+`perception.ignore-types=` e `perception.include-player-coords=false`.
+A saída ocorre além do raio + 4 blocos. A classificação de
+`nearest-hostile` exclui mobs neutros, incluindo endermen e porcos
+zumbificados. A percepção não inicia ações.
+
 ## Ações e seus eventos
 
 O companheiro faz uma coisa de cada vez. Seguir é um *modo*: dura até

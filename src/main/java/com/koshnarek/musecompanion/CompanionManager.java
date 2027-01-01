@@ -86,6 +86,9 @@ public final class CompanionManager {
     // Last player of a successful spawn/follow; used when config owner is empty.
     private String derivedOwner;
     private final Navigator navigator = new Navigator();
+    private final PerceptionTracker perception;
+    private net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> perceptionLevel;
+    private int perceptionTicks;
 
     // Inventory snapshot kept across despawn/respawn (same server run).
     private java.util.List<ItemStack> savedItems;
@@ -97,6 +100,8 @@ public final class CompanionManager {
 
     public CompanionManager(CompanionConfig config, EventLog events) {
         this.config = config;
+        this.perception = new PerceptionTracker(config.perceptionRadius, config.maxTracked,
+                config.perceptionCategories);
         this.events = events;
         this.profileId = UUID.nameUUIDFromBytes(
                 ("OfflinePlayer:" + config.companionName).getBytes(StandardCharsets.UTF_8));
@@ -147,6 +152,7 @@ public final class CompanionManager {
     /** What this build can do; each new capability adds its name. */
     public List<String> features() {
         List<String> f = new ArrayList<>(List.of("events", "follow", "inventory", "actions"));
+        if (config.perceptionEnabled) f.add("perception");
         if (config.pathfindingEnabled) {
             f.add("pathfinding");
         }
@@ -191,6 +197,7 @@ public final class CompanionManager {
         }
         broadcastEquipment(server);
         startFollow(server, playerName);
+        scanPerception();
         return "ok: " + name() + " spawned near " + playerName;
     }
 
@@ -209,6 +216,7 @@ public final class CompanionManager {
             return "error: server refused to add the entity";
         }
         broadcastEquipment(server);
+        scanPerception();
         return "ok: " + name() + " spawned at " + x + "," + y + "," + z;
     }
 
@@ -390,6 +398,9 @@ public final class CompanionManager {
             connection.closeChannel();
             connection = null;
         }
+        perception.clear();
+        perceptionTypes.clear();
+        perceptionLevel = null;
         events.publish("companion_despawn", name(), null);
         return "ok: " + name() + " despawned";
     }
@@ -399,11 +410,115 @@ public final class CompanionManager {
         if (!isSpawned()) {
             return;
         }
+        if (config.perceptionEnabled && ++perceptionTicks >= 10) {
+            perceptionTicks = 0;
+            scanPerception();
+        }
         pickupNearby(server);
         if (companion instanceof CompanionPlayer body) {
             body.tickPassive(); // attack cooldown, held-item attributes, item cooldowns
         }
         actions.tick(new CompanionContext(this, server));
+    }
+
+    /** Main-thread scan; the tracker retains only UUIDs and distances. */
+    private void scanPerception() {
+        if (!config.perceptionEnabled || !isSpawned()) return;
+        var level = companion.serverLevel();
+        if (perceptionLevel != null && !perceptionLevel.equals(level.dimension())) {
+            for (var old : perception.current()) publishGone(old, "dimension_change");
+            perception.clear();
+        }
+        perceptionLevel = level.dimension();
+        var entities = level.getEntities(companion,
+                companion.getBoundingBox().inflate(config.perceptionRadius + 4),
+                e -> e.isAlive() && !(e instanceof net.minecraft.world.entity.projectile.Projectile)
+                        && !(e instanceof net.minecraft.world.entity.ExperienceOrb)
+                        && !(e instanceof net.neoforged.neoforge.common.util.FakePlayer)
+                        && !(e instanceof ServerPlayer p && p.isSpectator()));
+        var observed = new java.util.ArrayList<PerceptionTracker.Seen>();
+        var byId = new java.util.HashMap<UUID, net.minecraft.world.entity.Entity>();
+        for (var e : entities) {
+            String category = EntityKinds.category(e);
+            String type = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE
+                    .getKey(e.getType()).toString();
+            if (!config.perceptionCategories.contains(category) || config.perceptionIgnoreTypes.contains(type)) continue;
+            double distance = companion.distanceTo(e);
+            if (distance > config.perceptionRadius + 4) continue;
+            observed.add(new PerceptionTracker.Seen(e.getUUID(), category, distance));
+            byId.put(e.getUUID(), e);
+        }
+        var edges = perception.update(observed, id -> {
+            var e = level.getEntity(id);
+            if (e instanceof net.minecraft.world.entity.LivingEntity living && living.isDeadOrDying()) return "died";
+            if (e == null || e.isRemoved()) return "removed";
+            return companion.distanceTo(e) > config.perceptionRadius + 4 ? "out_of_range" : "removed";
+        });
+        for (var edge : edges) {
+            if (edge.near()) {
+                var e = byId.get(edge.seen().id());
+                if (e != null) events.publish("entity_near", name(), null, perceptionData(e, edge.seen()));
+            } else {
+                publishGone(edge.seen(), edge.reason());
+            }
+        }
+    }
+
+    private void publishGone(PerceptionTracker.Seen old, String reason) {
+        String type = oldEntityType(old);
+        perceptionTypes.remove(old.id());
+        events.publish("entity_gone", name(), null, new JsonObj()
+                .put("uuid", old.id().toString()).put("entity", type)
+                .put("category", old.category()).put("reason", reason));
+    }
+
+    private String oldEntityType(PerceptionTracker.Seen old) {
+        // Entity type is stable across normal lifetime; cache it for removed entities.
+        return perceptionTypes.getOrDefault(old.id(), "minecraft:unknown");
+    }
+
+    private final java.util.Map<UUID, String> perceptionTypes = new java.util.HashMap<>();
+
+    private JsonObj perceptionData(net.minecraft.world.entity.Entity e, PerceptionTracker.Seen seen) {
+        String type = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString();
+        perceptionTypes.put(e.getUUID(), type);
+        String raw = e instanceof ServerPlayer p ? p.getGameProfile().getName()
+                : e.hasCustomName() ? e.getCustomName().getString() : null;
+        String clean = raw == null ? null : raw.replaceAll("[\\p{Cc}\\p{Zl}\\p{Zp}]", "");
+        if (clean != null && clean.codePointCount(0, clean.length()) > 32) {
+            clean = clean.substring(0, clean.offsetByCodePoints(0, 32));
+        }
+        boolean player = e instanceof ServerPlayer;
+        boolean protectedEntity = config.protectedTypes.contains(type)
+                || e instanceof net.minecraft.world.entity.TamableAnimal pet && pet.isTame();
+        JsonObj data = new JsonObj().put("uuid", e.getUUID().toString()).put("entity", type)
+                .put("category", seen.category()).put("name", clean)
+                .put("distance", Math.round(seen.distance() * 10) / 10.0);
+        if (!player || config.includePlayerCoords) {
+            var pos = e.blockPosition();
+            data.put("x", pos.getX()).put("y", pos.getY()).put("z", pos.getZ());
+        }
+        if (e instanceof net.minecraft.world.entity.LivingEntity living) {
+            data.put("health", living.getHealth()).put("max_health", living.getMaxHealth());
+        }
+        return data.put("los", companion.hasLineOfSight(e))
+                .put("owner", player && isOwner((ServerPlayer) e)).put("protected", protectedEntity);
+    }
+
+    /** Snapshot and transitions share the server thread and event sequence. */
+    public synchronized String nearbyJson(String category) {
+        var entries = new java.util.ArrayList<String>();
+        if (config.perceptionEnabled && isSpawned()) {
+            for (var seen : perception.current()) {
+                if (category != null && !category.equals(seen.category())) continue;
+                var e = companion.serverLevel().getEntity(seen.id());
+                if (e == null || !e.isAlive()) continue;
+                var fresh = new PerceptionTracker.Seen(seen.id(), seen.category(), companion.distanceTo(e));
+                entries.add(perceptionData(e, fresh).build());
+            }
+        }
+        return new JsonObj().put("as_of", events.latestId()).put("radius", config.perceptionRadius)
+                .putRaw("entities", "[" + String.join(",", entries) + "]").build();
     }
 
     // ---- Inventory, equipment, pickup, drop ----
@@ -868,6 +983,10 @@ public final class CompanionManager {
             companion = null;
             return false;
         }
+        perception.clear();
+        perceptionTypes.clear();
+        perceptionLevel = null;
+        perceptionTicks = 0;
         events.publish("companion_spawn", name(), null);
         return true;
     }

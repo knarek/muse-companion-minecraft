@@ -90,9 +90,11 @@ public final class EventLog {
         }
         Event e = new Event(session, nextId++, System.currentTimeMillis(), type, player, text,
                 data == null ? null : data.build());
-        history.addLast(e);
-        while (history.size() > HISTORY) {
-            history.removeFirst();
+        if (!type.equals("entity_near") && !type.equals("entity_gone")) {
+            history.addLast(e);
+            while (history.size() > HISTORY) {
+                history.removeFirst();
+            }
         }
         for (Subscription s : subscribers) {
             if (!s.queue.offer(e)) {
