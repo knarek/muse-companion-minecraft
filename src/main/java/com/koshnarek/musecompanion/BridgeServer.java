@@ -136,6 +136,11 @@ public final class BridgeServer {
             String result = switch (path) {
                 case "/status" -> onServer(() -> "ok: " + companion.status(server));
                 case "/spawn" -> onServer(() -> companion.spawn(server, q.getOrDefault("player", "")));
+                case "/goto" -> onServer(() -> companion.goTo(server, coordinate(q.get("x")),
+                        coordinate(q.get("y")), coordinate(q.get("z"))));
+                case "/stay" -> onServer(() -> companion.stay(server));
+                case "/sit" -> onServer(() -> companion.sit(server));
+                case "/stand" -> onServer(() -> companion.stand(server));
                 case "/follow" -> onServer(() -> companion.follow(server, q.getOrDefault("player", "")));
                 case "/stop" -> onServer(() -> companion.stop(server));
                 case "/shoot" -> onServer(() -> companion.shoot(server, q.getOrDefault("target", "")));
@@ -261,6 +266,14 @@ public final class BridgeServer {
 
     private interface ServerAction {
         String run();
+    }
+
+    private static double coordinate(String raw) {
+        try {
+            return Double.parseDouble(raw);
+        } catch (RuntimeException e) {
+            return Double.NaN;
+        }
     }
 
     private String onServer(ServerAction action) throws Exception {

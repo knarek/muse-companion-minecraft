@@ -14,6 +14,8 @@ Usage:
   muse_mc.py stop
   muse_mc.py say <text...>
   muse_mc.py despawn
+  muse_mc.py goto <x> <y> <z>  walk to a position
+  muse_mc.py stay|sit|stand  position modes
   muse_mc.py inventory     list items, armor and hands (JSON)
   muse_mc.py nearby [category]  tracked entities (JSON)
   muse_mc.py equip <slot-or-item>   wear armor/clothing or hold an item
@@ -307,6 +309,13 @@ def main() -> None:
     cmd, args = sys.argv[1], sys.argv[2:]
     if cmd == "status":
         show(call("/status?format=json" if "--json" in args else "/status"))
+    elif cmd == "goto":
+        if len(args) != 3:
+            sys.exit("usage: muse_mc.py goto <x> <y> <z>")
+        query = urllib.parse.urlencode(dict(zip(("x", "y", "z"), args)))
+        show(call("/goto?" + query, b""))
+    elif cmd in ("stay", "sit", "stand"):
+        show(call("/" + cmd, b""))
     elif cmd in ("spawn", "follow"):
         if not args:
             sys.exit(f"usage: muse_mc.py {cmd} <player>")

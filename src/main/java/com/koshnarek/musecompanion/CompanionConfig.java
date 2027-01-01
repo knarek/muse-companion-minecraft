@@ -67,6 +67,7 @@ public final class CompanionConfig {
     public final int targetRadius;
     public final Set<String> protectedTypes;
     public final boolean skipCreepers;
+    public final boolean gotoAllowTeleport;
     public final boolean perceptionEnabled, includePlayerCoords;
     public final int perceptionRadius, maxTracked;
     public final Set<String> perceptionCategories, perceptionIgnoreTypes;
@@ -85,7 +86,7 @@ public final class CompanionConfig {
                             Set<String> protectedTypes, boolean skipCreepers,
                             boolean perceptionEnabled, int perceptionRadius, int maxTracked,
                             Set<String> perceptionCategories, Set<String> perceptionIgnoreTypes,
-                            boolean includePlayerCoords) {
+                            boolean includePlayerCoords, boolean gotoAllowTeleport) {
         this.token = token;
         this.port = port;
         this.companionName = companionName;
@@ -108,6 +109,7 @@ public final class CompanionConfig {
         this.perceptionCategories = perceptionCategories;
         this.perceptionIgnoreTypes = perceptionIgnoreTypes;
         this.includePlayerCoords = includePlayerCoords;
+        this.gotoAllowTeleport = gotoAllowTeleport;
     }
 
     public static CompanionConfig load(Logger log) throws IOException {
@@ -193,6 +195,8 @@ public final class CompanionConfig {
         props.setProperty("perception.categories", String.join(",", categories));
         props.setProperty("perception.ignore-types", String.join(",", ignore));
         props.setProperty("perception.include-player-coords", Boolean.toString(coords));
+        boolean gotoTeleport = ConfigValues.bool(props.getProperty("goto.allow-teleport"), true);
+        props.setProperty("goto.allow-teleport", Boolean.toString(gotoTeleport));
         Files.createDirectories(file.getParent());
         try (OutputStream out = Files.newOutputStream(file)) {
             props.store(out, "Muse Companion - local bridge. Do NOT share the token.");
@@ -207,7 +211,7 @@ public final class CompanionConfig {
         return new CompanionConfig(token, port, name, skinValue, skinSignature, pathfinding, pickup,
                 persist, actionTimeout, owner, actionsEnabled, allowAttackOwner,
                 allowAttackPlayers, targetRadius, protectedTypes, skipCreepers,
-                perception, radius, maxTracked, categories, ignore, coords);
+                perception, radius, maxTracked, categories, ignore, coords, gotoTeleport);
     }
 
     private static int parsePort(String raw) {

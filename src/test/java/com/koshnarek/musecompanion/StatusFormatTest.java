@@ -2,6 +2,7 @@ package com.koshnarek.musecompanion;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -47,5 +48,13 @@ class StatusFormatTest {
         assertEquals("{\"spawned\":true,\"mode\":\"going\",\"action\":7,\"owner\":\"Steve\","
                 + "\"version\":\"0.6.0\",\"features\":[],\"dim\":\"minecraft:the_nether\","
                 + "\"pos\":[0.0,0.0,0.0],\"follow\":null}", json);
+    }
+    @Test
+    void goingIncludesTargetCoordinates() {
+        String json = StatusFormat.json("going", 12, null, "0.8.0", List.of("goto"),
+                "minecraft:overworld", new double[] {0, 64, 0}, null,
+                new double[] {12.5, 65, -3});
+        assertTrue(json.contains("\"mode\":\"going\""));
+        assertTrue(json.contains("\"target\":{\"x\":12.5,\"y\":65.0,\"z\":-3.0}"));
     }
 }

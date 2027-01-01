@@ -36,6 +36,11 @@ final class StatusFormat {
      */
     static String json(String mode, long actionId, String owner, String version,
                        List<String> features, String dim, double[] pos, String follow) {
+        return json(mode, actionId, owner, version, features, dim, pos, follow, null);
+    }
+
+    static String json(String mode, long actionId, String owner, String version,
+                       List<String> features, String dim, double[] pos, String follow, double[] target) {
         boolean spawned = dim != null;
         JsonObj o = new JsonObj().put("spawned", spawned).put("mode", mode);
         if (actionId == 0) {
@@ -50,6 +55,10 @@ final class StatusFormat {
             o.put("dim", dim)
                     .putRaw("pos", String.format(Locale.ROOT, "[%.1f,%.1f,%.1f]", pos[0], pos[1], pos[2]))
                     .put("follow", follow);
+        }
+        if (target != null) {
+            o.putRaw("target", new JsonObj().put("x", target[0]).put("y", target[1])
+                    .put("z", target[2]).build());
         }
         return o.build();
     }

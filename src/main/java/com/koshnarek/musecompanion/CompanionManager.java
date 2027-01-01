@@ -122,7 +122,7 @@ public final class CompanionManager {
 
     public synchronized String status(MinecraftServer server) {
         if (!isSpawned()) {
-            return "despawned";
+            return "despawned" + StatusFormat.suffix("despawned", 0, ownerName(), ModVersion.get(), "");
         }
         Vec3 p = companion.position();
         return String.format("spawned dim=%s pos=%.1f,%.1f,%.1f follow=%s",
@@ -141,7 +141,9 @@ public final class CompanionManager {
         Vec3 p = companion.position();
         return StatusFormat.json(actions.mode(), actions.currentId(), ownerName(), ModVersion.get(),
                 features(), companion.level().dimension().location().toString(),
-                new double[] {p.x, p.y, p.z}, followTarget());
+                new double[] {p.x, p.y, p.z}, followTarget(),
+                actions.current() instanceof GotoAction g
+                        ? new double[] {g.target().x, g.target().y, g.target().z} : null);
     }
 
     /** The mod version, from the build (or "unknown"). */
@@ -151,7 +153,7 @@ public final class CompanionManager {
 
     /** What this build can do; each new capability adds its name. */
     public List<String> features() {
-        List<String> f = new ArrayList<>(List.of("events", "follow", "inventory", "actions"));
+        List<String> f = new ArrayList<>(List.of("events", "follow", "inventory", "actions", "goto", "stay", "sit"));
         if (config.perceptionEnabled) f.add("perception");
         if (config.pathfindingEnabled) {
             f.add("pathfinding");
@@ -356,6 +358,44 @@ public final class CompanionManager {
         long id = actions.start(new ShootAction(found.entity(), found.label()),
                 new CompanionContext(this, server));
         return "ok: started shoot id=" + id;
+    }
+
+    /** Validate before replacing the current action. */
+    public synchronized String goTo(MinecraftServer server, double x, double y, double z) {
+        if (!isSpawned()) return "error: companion is not spawned";
+        if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)
+                || Math.abs(x) >= 29999984 || Math.abs(z) >= 29999984
+                || y < companion.serverLevel().getMinBuildHeight()
+                || y >= companion.serverLevel().getMaxBuildHeight()) {
+            return "error: invalid destination";
+        }
+        Vec3 goal = new Vec3(x, y, z);
+        if (!companion.serverLevel().getWorldBorder().isWithinBounds(
+                net.minecraft.core.BlockPos.containing(goal))) return "error: destination outside world border";
+        long id = actions.start(new GotoAction(goal), new CompanionContext(this, server));
+        return "ok: started goto id=" + id;
+    }
+
+    public synchronized String stay(MinecraftServer server) {
+        if (!isSpawned()) return "error: companion is not spawned";
+        actions.start(new PositionMode(false), new CompanionContext(this, server));
+        return "ok: staying";
+    }
+
+    public synchronized String sit(MinecraftServer server) {
+        if (!isSpawned()) return "error: companion is not spawned";
+        if (!(actions.current() instanceof PositionMode m && m.type().equals("sit"))) {
+            actions.start(new PositionMode(true), new CompanionContext(this, server));
+        }
+        return "ok: sitting";
+    }
+
+    public synchronized String stand(MinecraftServer server) {
+        if (!isSpawned()) return "error: companion is not spawned";
+        if (actions.current() instanceof PositionMode m && m.type().equals("sit")) {
+            actions.stop(new CompanionContext(this, server));
+        }
+        return "ok: standing";
     }
 
     /** Cancels whatever the companion is doing; it stays where it is. */

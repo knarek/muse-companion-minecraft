@@ -266,3 +266,12 @@ a hostile near event with `los=true` and `protected=false`. A non-owner
 player may also warrant attention. A gone event alone need not wake you.
 The `--once` stream mode groups bursts from a scan. Perception never
 initiates actions by itself.
+
+## Position modes
+
+Use `goto <x> <y> <z>` to walk to a meeting point. Wait for
+`action_done` or `action_failed` with the matching action id on
+`/events`. The JSON status includes the destination while going.
+`stay` stops following at the current position. `sit` sets the seated
+pose and `stand` clears it. Follow or goto also stands up automatically.
+These modes continue until replaced or stopped.

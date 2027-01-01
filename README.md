@@ -95,6 +95,10 @@ header `X-Muse-Token: <token>`. Wrong or missing token → `401`.
 | GET | `/status` | `ok: spawned dim=... pos=... follow=... mode=... action=... owner=... version=...` or `ok: despawned` |
 | GET | `/status?format=json` | The same as JSON (`spawned`, `mode`, `action`, `owner`, `version`, `features`, and `dim`, `pos`, `follow` while spawned) |
 | POST | `/spawn?player=Name` | Spawn beside that player and follow them |
+| POST | `/goto?x=<n>&y=<n>&z=<n>` | Walk to a point; returns `ok: started goto id=N` |
+| POST | `/stay` | Stop following and stay in place |
+| POST | `/sit` | Sit until another command |
+| POST | `/stand` | Stand up if sitting |
 | POST | `/follow?player=Name` | Follow that player (spawns if needed) |
 | POST | `/attack?target=<player\|type\|nearest-hostile>` | Walk to the target and hit it until it dies; answers `ok: started attack id=N` |
 | POST | `/shoot?target=<player\|type\|nearest-hostile>` | Draw the bow and fire one arrow at the target; answers `ok: started shoot id=N` |
@@ -139,6 +143,16 @@ different session answers `hello.resync = true` and replays the new run
 from its first event. `?since=now` gets only what happens from now on.
 The last 200 events are kept in memory. A `: ping` comment is sent every
 15 seconds, and at most 4 streams can be open at once.
+
+## Position commands
+
+`goto x y z` ends with `action_done` (final coordinates) or
+`action_failed`. The `going` mode includes `target` in JSON status.
+The teleport fallback to loaded, unobstructed destinations is controlled
+by `goto.allow-teleport=true`. `stay` stops in place and does not return
+if pushed. `sit` maintains the pose until another command; verify its
+appearance in a client. `/muse goto|stay|sit|stand` and the client expose
+the same actions.
 
 ## Perception
 
@@ -246,6 +260,10 @@ parse the text.
 ./muse_mc.py status
 ./muse_mc.py status --json
 ./muse_mc.py spawn Steve
+./muse_mc.py goto 100 64 200
+./muse_mc.py stay
+./muse_mc.py sit
+./muse_mc.py stand
 ./muse_mc.py say "Hi Steve, I am here!"
 ./muse_mc.py chat          # only messages since the last call
 ./muse_mc.py chat --all    # last 100 messages

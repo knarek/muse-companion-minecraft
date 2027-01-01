@@ -154,6 +154,21 @@ public final class MuseCompanion {
                                                 DoubleArgumentType.getDouble(ctx, "x"),
                                                 DoubleArgumentType.getDouble(ctx, "y"),
                                                 DoubleArgumentType.getDouble(ctx, "z"))))))))
+                .then(Commands.literal("goto")
+                        .then(Commands.argument("x", DoubleArgumentType.doubleArg())
+                        .then(Commands.argument("y", DoubleArgumentType.doubleArg())
+                        .then(Commands.argument("z", DoubleArgumentType.doubleArg())
+                                .executes(ctx -> reply(ctx.getSource(),
+                                        companion().goTo(ctx.getSource().getServer(),
+                                                DoubleArgumentType.getDouble(ctx, "x"),
+                                                DoubleArgumentType.getDouble(ctx, "y"),
+                                                DoubleArgumentType.getDouble(ctx, "z"))))))))
+                .then(Commands.literal("stay")
+                        .executes(ctx -> reply(ctx.getSource(), companion().stay(ctx.getSource().getServer()))))
+                .then(Commands.literal("sit")
+                        .executes(ctx -> reply(ctx.getSource(), companion().sit(ctx.getSource().getServer()))))
+                .then(Commands.literal("stand")
+                        .executes(ctx -> reply(ctx.getSource(), companion().stand(ctx.getSource().getServer()))))
                 .then(Commands.literal("follow")
                         .then(Commands.argument("player", StringArgumentType.word())
                                 .executes(ctx -> reply(ctx.getSource(),

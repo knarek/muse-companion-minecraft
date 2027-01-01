@@ -95,6 +95,10 @@ ausente → `401`.
 | GET | `/status` | `ok: spawned dim=... pos=... follow=... mode=... action=... owner=... version=...` ou `ok: despawned` |
 | GET | `/status?format=json` | O mesmo em JSON (`spawned`, `mode`, `action`, `owner`, `version`, `features` e, enquanto spawnado, `dim`, `pos`, `follow`) |
 | POST | `/spawn?player=Nome` | Spawna ao lado do jogador e passa a segui-lo |
+| POST | `/goto?x=<n>&y=<n>&z=<n>` | Caminha até o ponto; retorna `ok: started goto id=N` |
+| POST | `/stay` | Para de seguir e permanece no local |
+| POST | `/sit` | Senta até receber outro comando |
+| POST | `/stand` | Levanta se estiver sentado |
 | POST | `/follow?player=Nome` | Segue o jogador (spawna se preciso) |
 | POST | `/attack?target=<jogador\|tipo\|nearest-hostile>` | Vai até o alvo e o golpeia até morrer; responde `ok: started attack id=N` |
 | POST | `/shoot?target=<jogador\|tipo\|nearest-hostile>` | Puxa o arco e dispara uma flecha no alvo; responde `ok: started shoot id=N` |
@@ -140,6 +144,16 @@ sessão retoma sem perder nada; uma sessão diferente responde
 `?since=now` recebe só o que acontecer daqui para a frente. Os últimos 200
 eventos ficam em memória. Um comentário `: ping` sai a cada 15 segundos, e
 no máximo 4 streams podem ficar abertos ao mesmo tempo.
+
+## Comandos de posição
+
+`goto x y z` termina com `action_done` (coordenadas finais) ou
+`action_failed`. O modo `going` inclui `target` no status JSON.
+O fallback de teleporte para destinos carregados e livres é controlado
+por `goto.allow-teleport=true`. `stay` simplesmente para no local
+atual, sem retornar se for empurrado. `sit` mantém a pose até outro
+comando; a aparência deve ser conferida em um cliente. Os comandos
+`/muse goto|stay|sit|stand` e o cliente oferecem as mesmas ações.
 
 ## Percepção
 
@@ -246,6 +260,10 @@ interpretar o texto.
 ./muse_mc.py status
 ./muse_mc.py status --json
 ./muse_mc.py spawn Steve
+./muse_mc.py goto 100 64 200
+./muse_mc.py stay
+./muse_mc.py sit
+./muse_mc.py stand
 ./muse_mc.py say "Oi Steve, cheguei!"
 ./muse_mc.py chat          # só mensagens desde a última chamada
 ./muse_mc.py chat --all    # últimas 100 mensagens
