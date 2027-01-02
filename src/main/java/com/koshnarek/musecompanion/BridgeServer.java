@@ -118,6 +118,16 @@ public final class BridgeServer {
                 return;
             }
             String body = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            if ("/block".equals(path) || "/look".equals(path) || "/container".equals(path)) {
+                String json = onServer(() -> switch (path) {
+                    case "/block" -> companion.blockJson(blockPos(q));
+                    case "/look" -> companion.lookJson();
+                    default -> companion.containerJson(blockPos(q));
+                });
+                respond(ex, json.startsWith("error") ? 400 : 200, json,
+                        json.startsWith("error") ? "text/plain; charset=utf-8" : "application/json; charset=utf-8");
+                return;
+            }
             if ("/nearby".equals(path)) {
                 String json = onServer(() -> companion.nearbyJson(q.get("category")));
                 respond(ex, 200, json, "application/json; charset=utf-8");
@@ -134,6 +144,11 @@ public final class BridgeServer {
                 return;
             }
             String result = switch (path) {
+                case "/mine", "/place", "/interact" -> onServer(() -> companion.blockAction(server,
+                        path.substring(1), blockPos(q), q.getOrDefault("item", "")));
+                case "/container/take", "/container/put" -> onServer(() -> companion.containerMove(server,
+                        path.endsWith("/take"), blockPos(q),
+                        q.getOrDefault(path.endsWith("/take") ? "slot" : "item", ""), transferCount(q.get("count"))));
                 case "/status" -> onServer(() -> "ok: " + companion.status(server));
                 case "/spawn" -> onServer(() -> companion.spawn(server, q.getOrDefault("player", "")));
                 case "/goto" -> onServer(() -> companion.goTo(server, coordinate(q.get("x")),
@@ -256,6 +271,16 @@ public final class BridgeServer {
         }
     }
 
+    private static int transferCount(String raw) {
+        if (raw == null) return 0;
+        try {
+            int count = Integer.parseInt(raw.strip());
+            return count > 0 ? count : -1;
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
     private static int parseCount(String raw) {
         try {
             return raw == null ? 0 : Integer.parseInt(raw.strip());
@@ -266,6 +291,15 @@ public final class BridgeServer {
 
     private interface ServerAction {
         String run();
+    }
+
+    private static net.minecraft.core.BlockPos blockPos(Map<String, String> q) {
+        try {
+            return new net.minecraft.core.BlockPos(Integer.parseInt(q.get("x")),
+                    Integer.parseInt(q.get("y")), Integer.parseInt(q.get("z")));
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     private static double coordinate(String raw) {

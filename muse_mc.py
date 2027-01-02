@@ -14,6 +14,12 @@ Usage:
   muse_mc.py stop
   muse_mc.py say <text...>
   muse_mc.py despawn
+  muse_mc.py mine <x> <y> <z>       mine a reachable block
+  muse_mc.py place <x> <y> <z> <item>  place from inventory
+  muse_mc.py interact|block <x> <y> <z>
+  muse_mc.py look                  what the companion sees
+  muse_mc.py container <x> <y> <z>  list a chest or barrel
+  muse_mc.py container take|put <x> <y> <z> <slot-or-item> [count]
   muse_mc.py goto <x> <y> <z>  walk to a position
   muse_mc.py stay|sit|stand  position modes
   muse_mc.py inventory     list items, armor and hands (JSON)
@@ -309,6 +315,28 @@ def main() -> None:
     cmd, args = sys.argv[1], sys.argv[2:]
     if cmd == "status":
         show(call("/status?format=json" if "--json" in args else "/status"))
+    elif cmd in ("mine", "place", "interact", "block"):
+        expected = 4 if cmd == "place" else 3
+        if len(args) != expected:
+            sys.exit(f"usage: muse_mc.py {cmd} <x> <y> <z>" + (" <item>" if cmd == "place" else ""))
+        query = dict(zip(("x", "y", "z"), args[:3]))
+        if cmd == "place":
+            query["item"] = args[3]
+        show(call("/" + cmd + "?" + urllib.parse.urlencode(query), None if cmd == "block" else b""))
+    elif cmd == "look":
+        show(call("/look"))
+    elif cmd == "container":
+        if len(args) == 3:
+            query = dict(zip(("x", "y", "z"), args))
+            show(call("/container?" + urllib.parse.urlencode(query)))
+        elif len(args) in (5, 6) and args[0] in ("take", "put"):
+            query = dict(zip(("x", "y", "z"), args[1:4]))
+            query["slot" if args[0] == "take" else "item"] = args[4]
+            if len(args) == 6:
+                query["count"] = args[5]
+            show(call("/container/" + args[0] + "?" + urllib.parse.urlencode(query), b""))
+        else:
+            sys.exit("usage: muse_mc.py container [take|put] <x> <y> <z> [slot-or-item] [count]")
     elif cmd == "goto":
         if len(args) != 3:
             sys.exit("usage: muse_mc.py goto <x> <y> <z>")

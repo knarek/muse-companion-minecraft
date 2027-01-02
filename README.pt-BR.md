@@ -145,6 +145,40 @@ sessão retoma sem perder nada; uma sessão diferente responde
 eventos ficam em memória. Um comentário `: ping` sai a cada 15 segundos, e
 no máximo 4 streams podem ficar abertos ao mesmo tempo.
 
+## Blocos e recipientes
+
+`mine`, `place` e `interact` são ações finitas. Aguarde
+`action_done` ou `action_failed` com o id retornado. O alcance é de
+4,5 blocos a partir dos olhos; use `goto` antes se necessário. A mineração
+respeita o tempo e a ferramenta da mão. A colocação usa um bloco do
+inventário e a direção do olhar. `blocks.enabled=false` desliga os comandos.
+`blocks.no-mine` recebe IDs separados por vírgulas.
+
+| Método | Rota | Uso |
+|---|---|---|
+| POST | `/mine?x=&y=&z=` | Minerar |
+| POST | `/place?x=&y=&z=&item=` | Colocar pelo ID ou slot |
+| POST | `/interact?x=&y=&z=` | Interagir com o bloco |
+| GET | `/block?x=&y=&z=` | ID e propriedades |
+| GET | `/look` | Alvo do olhar até 16 blocos |
+| GET | `/container?x=&y=&z=` | Listar baú ou barril ao alcance |
+| POST | `/container/take?x=&y=&z=&slot=&count=` | Retirar do recipiente |
+| POST | `/container/put?x=&y=&z=&item=&count=` | Guardar do inventário |
+
+`count` é opcional e limita a quantidade transferida. Transferências
+parciais são permitidas quando falta espaço.
+
+```sh
+./muse_mc.py look
+./muse_mc.py block 100 64 200
+./muse_mc.py mine 100 64 200
+./muse_mc.py place 100 64 200 minecraft:stone
+./muse_mc.py interact 100 64 200
+./muse_mc.py container 100 64 200
+./muse_mc.py container take 100 64 200 0 4
+./muse_mc.py container put 100 64 200 minecraft:stone 4
+```
+
 ## Comandos de posição
 
 `goto x y z` termina com `action_done` (coordenadas finais) ou

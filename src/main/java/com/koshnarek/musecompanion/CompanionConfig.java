@@ -68,6 +68,8 @@ public final class CompanionConfig {
     public final Set<String> protectedTypes;
     public final boolean skipCreepers;
     public final boolean gotoAllowTeleport;
+    public final boolean blocksEnabled;
+    public final Set<String> blockedMiningTypes;
     public final boolean perceptionEnabled, includePlayerCoords;
     public final int perceptionRadius, maxTracked;
     public final Set<String> perceptionCategories, perceptionIgnoreTypes;
@@ -86,7 +88,8 @@ public final class CompanionConfig {
                             Set<String> protectedTypes, boolean skipCreepers,
                             boolean perceptionEnabled, int perceptionRadius, int maxTracked,
                             Set<String> perceptionCategories, Set<String> perceptionIgnoreTypes,
-                            boolean includePlayerCoords, boolean gotoAllowTeleport) {
+                            boolean includePlayerCoords, boolean gotoAllowTeleport,
+                            boolean blocksEnabled, Set<String> blockedMiningTypes) {
         this.token = token;
         this.port = port;
         this.companionName = companionName;
@@ -110,6 +113,8 @@ public final class CompanionConfig {
         this.perceptionIgnoreTypes = perceptionIgnoreTypes;
         this.includePlayerCoords = includePlayerCoords;
         this.gotoAllowTeleport = gotoAllowTeleport;
+        this.blocksEnabled = blocksEnabled;
+        this.blockedMiningTypes = blockedMiningTypes;
     }
 
     public static CompanionConfig load(Logger log) throws IOException {
@@ -197,6 +202,11 @@ public final class CompanionConfig {
         props.setProperty("perception.include-player-coords", Boolean.toString(coords));
         boolean gotoTeleport = ConfigValues.bool(props.getProperty("goto.allow-teleport"), true);
         props.setProperty("goto.allow-teleport", Boolean.toString(gotoTeleport));
+        boolean blocksEnabled = ConfigValues.bool(props.getProperty("blocks.enabled"), true);
+        Set<String> blockedMining = ConfigValues.idSet(props.getProperty("blocks.no-mine",
+                "minecraft:bedrock,minecraft:spawner,minecraft:barrier"));
+        props.setProperty("blocks.enabled", Boolean.toString(blocksEnabled));
+        props.setProperty("blocks.no-mine", String.join(",", blockedMining));
         Files.createDirectories(file.getParent());
         try (OutputStream out = Files.newOutputStream(file)) {
             props.store(out, "Muse Companion - local bridge. Do NOT share the token.");
@@ -211,7 +221,7 @@ public final class CompanionConfig {
         return new CompanionConfig(token, port, name, skinValue, skinSignature, pathfinding, pickup,
                 persist, actionTimeout, owner, actionsEnabled, allowAttackOwner,
                 allowAttackPlayers, targetRadius, protectedTypes, skipCreepers,
-                perception, radius, maxTracked, categories, ignore, coords, gotoTeleport);
+                perception, radius, maxTracked, categories, ignore, coords, gotoTeleport, blocksEnabled, blockedMining);
     }
 
     private static int parsePort(String raw) {

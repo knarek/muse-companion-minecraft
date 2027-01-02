@@ -144,6 +144,40 @@ from its first event. `?since=now` gets only what happens from now on.
 The last 200 events are kept in memory. A `: ping` comment is sent every
 15 seconds, and at most 4 streams can be open at once.
 
+## Blocks and containers
+
+`mine`, `place` and `interact` are finite actions. Wait for
+`action_done` or `action_failed` with the returned id. Reach is 4.5
+blocks from the eyes; use `goto` first if needed. Mining respects the
+held tool and breaking time. Placement uses an inventory block and the
+companion's facing direction. `blocks.enabled=false` disables these commands.
+`blocks.no-mine` accepts comma-separated block IDs.
+
+| Method | Route | Purpose |
+|---|---|---|
+| POST | `/mine?x=&y=&z=` | Mine |
+| POST | `/place?x=&y=&z=&item=` | Place by item ID or slot |
+| POST | `/interact?x=&y=&z=` | Interact with a block |
+| GET | `/block?x=&y=&z=` | ID and properties |
+| GET | `/look` | Look target up to 16 blocks away |
+| GET | `/container?x=&y=&z=` | List a reachable chest or barrel |
+| POST | `/container/take?x=&y=&z=&slot=&count=` | Take from container |
+| POST | `/container/put?x=&y=&z=&item=&count=` | Put from inventory |
+
+`count` is optional and limits the amount transferred. Partial transfers
+are allowed when space is limited.
+
+```sh
+./muse_mc.py look
+./muse_mc.py block 100 64 200
+./muse_mc.py mine 100 64 200
+./muse_mc.py place 100 64 200 minecraft:stone
+./muse_mc.py interact 100 64 200
+./muse_mc.py container 100 64 200
+./muse_mc.py container take 100 64 200 0 4
+./muse_mc.py container put 100 64 200 minecraft:stone 4
+```
+
 ## Position commands
 
 `goto x y z` ends with `action_done` (final coordinates) or

@@ -155,6 +155,7 @@ public final class CompanionManager {
     public List<String> features() {
         List<String> f = new ArrayList<>(List.of("events", "follow", "inventory", "actions", "goto", "stay", "sit"));
         if (config.perceptionEnabled) f.add("perception");
+        if (config.blocksEnabled) f.addAll(List.of("blocks", "mine", "place", "interact", "container", "look"));
         if (config.pathfindingEnabled) {
             f.add("pathfinding");
         }
@@ -358,6 +359,101 @@ public final class CompanionManager {
         long id = actions.start(new ShootAction(found.entity(), found.label()),
                 new CompanionContext(this, server));
         return "ok: started shoot id=" + id;
+    }
+
+    void blockInventoryChanged(MinecraftServer server) {
+        savePersistedInventory(server);
+        broadcastEquipment(server);
+    }
+
+    /** Start a block action only after validating the request. */
+    public synchronized String blockAction(MinecraftServer server, String op,
+            net.minecraft.core.BlockPos pos, String item) {
+        if (!config.blocksEnabled) return "error: blocks disabled";
+        if (!isSpawned()) return "error: companion is not spawned";
+        if (pos == null || !BlockAccess.reachable(companion, pos)) return "error: block out of reach or not loaded";
+        var level = companion.serverLevel();
+        if (!level.mayInteract(companion, pos)) return "error: interaction denied";
+        var state = level.getBlockState(pos);
+        int slot = 0;
+        ItemStack stack = ItemStack.EMPTY;
+        if (op.equals("mine") && (state.isAir() || state.getDestroySpeed(level, pos) < 0
+                || config.blockedMiningTypes.contains(BlockAccess.id(state)))) return "error: protected or unbreakable block";
+        if (!op.equals("place") && BlockAccess.hit(companion, pos) == null) return "error: block not visible";
+        if (op.equals("place")) {
+            slot = resolveSlot(companion.getInventory(), item);
+            if (slot < 0) return "error: no matching item in inventory";
+            stack = companion.getInventory().getItem(slot);
+            if (!(stack.getItem() instanceof net.minecraft.world.item.BlockItem)) return "error: item is not a block";
+            if (!state.canBeReplaced()) return "error: destination is occupied";
+        }
+        long id = actions.start(new BlockAction(op, pos, slot, stack), new CompanionContext(this, server));
+        return "ok: started " + op + " id=" + id;
+    }
+
+    public synchronized String blockJson(net.minecraft.core.BlockPos pos) {
+        if (!config.blocksEnabled) return "error: blocks disabled";
+        if (!isSpawned()) return "error: companion is not spawned";
+        return pos == null ? "error: invalid coordinates" : BlockAccess.describe(companion, pos);
+    }
+
+    public synchronized String lookJson() {
+        if (!config.blocksEnabled) return "error: blocks disabled";
+        if (!isSpawned()) return "error: companion is not spawned";
+        return BlockAccess.look(companion);
+    }
+
+    public synchronized String containerJson(net.minecraft.core.BlockPos pos) {
+        if (!config.blocksEnabled) return "error: blocks disabled";
+        if (!isSpawned()) return "error: companion is not spawned";
+        var container = pos == null ? null : BlockAccess.container(companion, pos);
+        return container == null ? "error: container unavailable" : BlockAccess.containerJson(container);
+    }
+
+    /** Transfer on the server thread, merging matching stacks before using empty slots. */
+    public synchronized String containerMove(MinecraftServer server, boolean take,
+            net.minecraft.core.BlockPos pos, String arg, int count) {
+        if (!config.blocksEnabled) return "error: blocks disabled";
+        if (!isSpawned()) return "error: companion is not spawned";
+        var container = pos == null ? null : BlockAccess.container(companion, pos);
+        if (container == null) return "error: container unavailable";
+        var inv = companion.getInventory();
+        int slot;
+        if (take) {
+            try { slot = Integer.parseInt(arg); } catch (RuntimeException e) { return "error: invalid container slot"; }
+            if (slot < 0 || slot >= container.getContainerSize()) return "error: invalid container slot";
+        } else {
+            slot = resolveSlot(inv, arg);
+            if (slot < 0) return "error: no matching item in inventory";
+        }
+        net.minecraft.world.Container from = take ? container : inv;
+        net.minecraft.world.Container to = take ? inv : container;
+        ItemStack source = from.getItem(slot);
+        if (source.isEmpty() || !from.canTakeItem(to, slot, source)) return "error: empty or unavailable slot";
+        if (count < 0) return "error: invalid count";
+        int requested = count > 0 ? Math.min(count, source.getCount()) : source.getCount();
+        int size = take ? 36 : to.getContainerSize();
+        var slots = new StackTransferPlan.Slot[size];
+        for (int i = 0; i < size; i++) {
+            ItemStack dest = to.getItem(i);
+            slots[i] = new StackTransferPlan.Slot(dest.getCount(),
+                    Math.min(to.getMaxStackSize(), source.getMaxStackSize()),
+                    ItemStack.isSameItemSameComponents(dest, source), to.canPlaceItem(i, source));
+        }
+        int[] amounts = StackTransferPlan.plan(requested, slots);
+        int moved = 0;
+        for (int i = 0; i < size; i++) {
+            if (amounts[i] == 0) continue;
+            to.setItem(i, source.copyWithCount(slots[i].count() + amounts[i]));
+            moved += amounts[i];
+        }
+        if (moved == 0) return "error: destination full";
+        from.removeItem(slot, moved);
+        from.setChanged();
+        to.setChanged();
+        savePersistedInventory(server);
+        broadcastEquipment(server);
+        return "ok: moved " + moved;
     }
 
     /** Validate before replacing the current action. */

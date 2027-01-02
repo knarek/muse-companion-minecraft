@@ -38,6 +38,10 @@ final class CompanionContext {
         return manager.config();
     }
 
+    void inventoryChanged() {
+        manager.blockInventoryChanged(server);
+    }
+
     Navigator navigator() {
         return manager.navigator();
     }

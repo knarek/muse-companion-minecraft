@@ -275,3 +275,17 @@ Use `goto <x> <y> <z>` to walk to a meeting point. Wait for
 `stay` stops following at the current position. `sit` sets the seated
 pose and `stand` clears it. Follow or goto also stands up automatically.
 These modes continue until replaced or stopped.
+
+## Blocks
+
+Use `look` to see what you are facing and `block x y z` to inspect a
+loaded block. `mine x y z`, `place x y z item` and
+`interact x y z` require a visible block or placement face within
+4.5 blocks. Move closer with `goto` if needed. Wait for the matching
+terminal action event. Mining uses the main-hand tool. Check the
+inventory before placing.
+
+`container x y z` lists a reachable chest or barrel.
+`container take x y z slot [count]` and
+`container put x y z item [count]` transfer items. Check the reported
+quantity, since available space can limit a transfer.
