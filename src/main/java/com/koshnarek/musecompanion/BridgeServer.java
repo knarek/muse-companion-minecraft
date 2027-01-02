@@ -118,10 +118,12 @@ public final class BridgeServer {
                 return;
             }
             String body = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
-            if ("/block".equals(path) || "/look".equals(path) || "/container".equals(path)) {
+            if ("/block".equals(path) || "/look".equals(path) || "/container".equals(path) || "/scan".equals(path)) {
                 String json = onServer(() -> switch (path) {
                     case "/block" -> companion.blockJson(blockPos(q));
                     case "/look" -> companion.lookJson();
+                    case "/scan" -> companion.scanJson(blockPos(q), scanRadius(q.get("radius")),
+                            q.containsKey("x") || q.containsKey("y") || q.containsKey("z"));
                     default -> companion.containerJson(blockPos(q));
                 });
                 respond(ex, json.startsWith("error") ? 400 : 200, json,
@@ -291,6 +293,12 @@ public final class BridgeServer {
 
     private interface ServerAction {
         String run();
+    }
+
+    private static int scanRadius(String raw) {
+        if (raw == null) return 2;
+        try { return Integer.parseInt(raw.strip()); }
+        catch (NumberFormatException e) { return -1; }
     }
 
     private static net.minecraft.core.BlockPos blockPos(Map<String, String> q) {

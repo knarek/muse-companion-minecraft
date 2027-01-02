@@ -145,6 +145,25 @@ sessão retoma sem perder nada; uma sessão diferente responde
 eventos ficam em memória. Um comentário `: ping` sai a cada 15 segundos, e
 no máximo 4 streams podem ficar abertos ao mesmo tempo.
 
+## Scan de terreno
+
+`GET /scan?radius=2` lê uma grade ao redor dos pés do companion.
+`GET /scan?x=&y=&z=&radius=2` usa um centro a até 16 blocos.
+O JSON contém `center`, `radius`, `legend`, `layers` e `companion`.
+As camadas descem em Y, as linhas avançam em Z e as colunas em X.
+`.` indica ar, `@` os pés e `?` uma célula indisponível. Cada tipo
+de bloco recebe um símbolo próprio. O marcador `@` encobre o bloco
+naquela célula. O scan não carrega chunks.
+
+Use `/muse scan [raio]`, `muse_mc.py scan [raio]` ou
+`muse_mc.py scan x y z [raio]`. O raio padrão é 2.
+`blocks.scan-max-radius=4` configura o teto entre 2 e 8.
+
+O teatro de recipientes usa a abertura e o fechamento nativos, sem
+abrir menus. `blocks.container-theatre=true` habilita a animação.
+`blocks.container-theatre-ticks=2` define a duração de 0 a 4 ticks.
+Transferências inválidas continuam sendo recusadas sem animação.
+
 ## Blocos e recipientes
 
 `mine`, `place` e `interact` são ações finitas. Aguarde

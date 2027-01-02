@@ -289,3 +289,12 @@ inventory before placing.
 `container take x y z slot [count]` and
 `container put x y z item [count]` transfer items. Check the reported
 quantity, since available space can limit a transfer.
+
+## Terrain scan
+
+Use `scan [radius]` around your feet or `scan x y z [radius]` around
+a point within 16 blocks. The layers run from high to low Y, with rows
+in increasing Z and columns in increasing X. Read the legend for block
+IDs. `.` is air, `@` is your feet and `?` is unavailable. The feet
+marker hides the block at that cell; use `block` to inspect it.
+Check support around a placement target before using `place`.

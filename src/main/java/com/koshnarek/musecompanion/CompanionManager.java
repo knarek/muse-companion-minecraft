@@ -86,6 +86,7 @@ public final class CompanionManager {
     // Last player of a successful spawn/follow; used when config owner is empty.
     private String derivedOwner;
     private final Navigator navigator = new Navigator();
+    private final ContainerTheatre containerTheatre = new ContainerTheatre();
     private final PerceptionTracker perception;
     private net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> perceptionLevel;
     private int perceptionTicks;
@@ -155,7 +156,7 @@ public final class CompanionManager {
     public List<String> features() {
         List<String> f = new ArrayList<>(List.of("events", "follow", "inventory", "actions", "goto", "stay", "sit"));
         if (config.perceptionEnabled) f.add("perception");
-        if (config.blocksEnabled) f.addAll(List.of("blocks", "mine", "place", "interact", "container", "look"));
+        if (config.blocksEnabled) f.addAll(List.of("blocks", "mine", "place", "interact", "container", "look", "scan"));
         if (config.pathfindingEnabled) {
             f.add("pathfinding");
         }
@@ -391,6 +392,28 @@ public final class CompanionManager {
         return "ok: started " + op + " id=" + id;
     }
 
+    /** Read loaded block states only; never request a chunk. */
+    public synchronized String scanJson(net.minecraft.core.BlockPos requested, int radius, boolean explicit) {
+        if (!config.blocksEnabled) return "error: blocks disabled";
+        if (!isSpawned()) return "error: companion is not spawned";
+        if (!TerrainGrid.validRadius(radius, config.scanMaxRadius)) {
+            return "error: scan radius must be between 0 and " + config.scanMaxRadius;
+        }
+        var feet = companion.blockPosition();
+        if (explicit && requested == null) return "error: invalid coordinates";
+        var center = explicit ? requested : feet;
+        var origin = new TerrainGrid.Cell(center.getX(), center.getY(), center.getZ());
+        var player = new TerrainGrid.Cell(feet.getX(), feet.getY(), feet.getZ());
+        if (!TerrainGrid.local(origin, player)) return "error: scan center farther than 16 blocks";
+        var level = companion.serverLevel();
+        return TerrainGrid.render(origin, player, radius, cell -> {
+            var pos = new net.minecraft.core.BlockPos(cell.x(), cell.y(), cell.z());
+            if (!level.isInWorldBounds(pos) || !level.hasChunkAt(pos)) return null;
+            var state = level.getBlockState(pos);
+            return state.isAir() ? "minecraft:air" : BlockAccess.id(state);
+        });
+    }
+
     public synchronized String blockJson(net.minecraft.core.BlockPos pos) {
         if (!config.blocksEnabled) return "error: blocks disabled";
         if (!isSpawned()) return "error: companion is not spawned";
@@ -441,18 +464,24 @@ public final class CompanionManager {
                     ItemStack.isSameItemSameComponents(dest, source), to.canPlaceItem(i, source));
         }
         int[] amounts = StackTransferPlan.plan(requested, slots);
-        int moved = 0;
-        for (int i = 0; i < size; i++) {
-            if (amounts[i] == 0) continue;
-            to.setItem(i, source.copyWithCount(slots[i].count() + amounts[i]));
-            moved += amounts[i];
-        }
+        int moved = java.util.Arrays.stream(amounts).sum();
         if (moved == 0) return "error: destination full";
-        from.removeItem(slot, moved);
-        from.setChanged();
-        to.setChanged();
-        savePersistedInventory(server);
-        broadcastEquipment(server);
+        var opened = config.containerTheatre
+                ? containerTheatre.open(companion.serverLevel(), pos, companion)
+                : java.util.List.<ContainerTheatre.Ticket>of();
+        try {
+            for (int i = 0; i < size; i++) {
+                if (amounts[i] == 0) continue;
+                to.setItem(i, source.copyWithCount(slots[i].count() + amounts[i]));
+            }
+            from.removeItem(slot, moved);
+            from.setChanged();
+            to.setChanged();
+            savePersistedInventory(server);
+            broadcastEquipment(server);
+        } finally {
+            containerTheatre.finish(opened, config.containerTheatreTicks);
+        }
         return "ok: moved " + moved;
     }
 
@@ -515,6 +544,7 @@ public final class CompanionManager {
     }
 
     public synchronized String despawn(MinecraftServer server) {
+        containerTheatre.closeAll();
         if (!isSpawned()) {
             actions.despawn(new CompanionContext(this, server));
             companion = null;
@@ -543,6 +573,7 @@ public final class CompanionManager {
 
     /** Called every server tick (main thread). */
     public synchronized void tick(MinecraftServer server) {
+        containerTheatre.tick();
         if (!isSpawned()) {
             return;
         }

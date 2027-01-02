@@ -69,6 +69,8 @@ public final class CompanionConfig {
     public final boolean skipCreepers;
     public final boolean gotoAllowTeleport;
     public final boolean blocksEnabled;
+    public final int scanMaxRadius, containerTheatreTicks;
+    public final boolean containerTheatre;
     public final Set<String> blockedMiningTypes;
     public final boolean perceptionEnabled, includePlayerCoords;
     public final int perceptionRadius, maxTracked;
@@ -89,7 +91,8 @@ public final class CompanionConfig {
                             boolean perceptionEnabled, int perceptionRadius, int maxTracked,
                             Set<String> perceptionCategories, Set<String> perceptionIgnoreTypes,
                             boolean includePlayerCoords, boolean gotoAllowTeleport,
-                            boolean blocksEnabled, Set<String> blockedMiningTypes) {
+                            boolean blocksEnabled, Set<String> blockedMiningTypes, int scanMaxRadius,
+                            boolean containerTheatre, int containerTheatreTicks) {
         this.token = token;
         this.port = port;
         this.companionName = companionName;
@@ -115,6 +118,9 @@ public final class CompanionConfig {
         this.gotoAllowTeleport = gotoAllowTeleport;
         this.blocksEnabled = blocksEnabled;
         this.blockedMiningTypes = blockedMiningTypes;
+        this.scanMaxRadius = scanMaxRadius;
+        this.containerTheatre = containerTheatre;
+        this.containerTheatreTicks = containerTheatreTicks;
     }
 
     public static CompanionConfig load(Logger log) throws IOException {
@@ -207,6 +213,13 @@ public final class CompanionConfig {
                 "minecraft:bedrock,minecraft:spawner,minecraft:barrier"));
         props.setProperty("blocks.enabled", Boolean.toString(blocksEnabled));
         props.setProperty("blocks.no-mine", String.join(",", blockedMining));
+        // Keep the default scan radius available and bound main-thread work.
+        int scanMax = ConfigValues.intInRange(props.getProperty("blocks.scan-max-radius"), 2, 8, 4);
+        boolean theatre = ConfigValues.bool(props.getProperty("blocks.container-theatre"), true);
+        int theatreTicks = ConfigValues.intInRange(props.getProperty("blocks.container-theatre-ticks"), 0, 4, 2);
+        props.setProperty("blocks.scan-max-radius", Integer.toString(scanMax));
+        props.setProperty("blocks.container-theatre", Boolean.toString(theatre));
+        props.setProperty("blocks.container-theatre-ticks", Integer.toString(theatreTicks));
         Files.createDirectories(file.getParent());
         try (OutputStream out = Files.newOutputStream(file)) {
             props.store(out, "Muse Companion - local bridge. Do NOT share the token.");
@@ -221,7 +234,7 @@ public final class CompanionConfig {
         return new CompanionConfig(token, port, name, skinValue, skinSignature, pathfinding, pickup,
                 persist, actionTimeout, owner, actionsEnabled, allowAttackOwner,
                 allowAttackPlayers, targetRadius, protectedTypes, skipCreepers,
-                perception, radius, maxTracked, categories, ignore, coords, gotoTeleport, blocksEnabled, blockedMining);
+                perception, radius, maxTracked, categories, ignore, coords, gotoTeleport, blocksEnabled, blockedMining, scanMax, theatre, theatreTicks);
     }
 
     private static int parsePort(String raw) {

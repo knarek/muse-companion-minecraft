@@ -154,6 +154,11 @@ public final class MuseCompanion {
                                                 DoubleArgumentType.getDouble(ctx, "x"),
                                                 DoubleArgumentType.getDouble(ctx, "y"),
                                                 DoubleArgumentType.getDouble(ctx, "z"))))))))
+                .then(Commands.literal("scan")
+                        .executes(ctx -> reply(ctx.getSource(), companion().scanJson(null, 2, false)))
+                        .then(Commands.argument("radius", IntegerArgumentType.integer())
+                                .executes(ctx -> reply(ctx.getSource(), companion().scanJson(null,
+                                        IntegerArgumentType.getInteger(ctx, "radius"), false)))))
                 .then(Commands.literal("goto")
                         .then(Commands.argument("x", DoubleArgumentType.doubleArg())
                         .then(Commands.argument("y", DoubleArgumentType.doubleArg())

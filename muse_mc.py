@@ -17,6 +17,7 @@ Usage:
   muse_mc.py mine <x> <y> <z>       mine a reachable block
   muse_mc.py place <x> <y> <z> <item>  place from inventory
   muse_mc.py interact|block <x> <y> <z>
+  muse_mc.py scan [radius] | scan x y z [radius]  terrain layers
   muse_mc.py look                  what the companion sees
   muse_mc.py container <x> <y> <z>  list a chest or barrel
   muse_mc.py container take|put <x> <y> <z> <slot-or-item> [count]
@@ -315,6 +316,16 @@ def main() -> None:
     cmd, args = sys.argv[1], sys.argv[2:]
     if cmd == "status":
         show(call("/status?format=json" if "--json" in args else "/status"))
+    elif cmd == "scan":
+        if len(args) in (0, 1):
+            query = {"radius": args[0]} if args else {}
+        elif len(args) in (3, 4):
+            query = dict(zip(("x", "y", "z"), args[:3]))
+            if len(args) == 4:
+                query["radius"] = args[3]
+        else:
+            sys.exit("usage: muse_mc.py scan [radius] | scan x y z [radius]")
+        show(call("/scan?" + urllib.parse.urlencode(query)))
     elif cmd in ("mine", "place", "interact", "block"):
         expected = 4 if cmd == "place" else 3
         if len(args) != expected:

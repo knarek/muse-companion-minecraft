@@ -144,6 +144,25 @@ from its first event. `?since=now` gets only what happens from now on.
 The last 200 events are kept in memory. A `: ping` comment is sent every
 15 seconds, and at most 4 streams can be open at once.
 
+## Terrain scan
+
+`GET /scan?radius=2` reads a grid around the companion's feet.
+`GET /scan?x=&y=&z=&radius=2` uses a center within 16 blocks.
+The JSON contains `center`, `radius`, `legend`, `layers` and `companion`.
+Layers descend in Y, rows advance in Z and columns in X.
+`.` means air, `@` marks the feet and `?` marks an unavailable cell.
+Each block type gets its own symbol. The `@` marker hides the block
+in that cell. Scanning never loads chunks.
+
+Use `/muse scan [radius]`, `muse_mc.py scan [radius]` or
+`muse_mc.py scan x y z [radius]`. The default radius is 2.
+`blocks.scan-max-radius=4` sets the maximum between 2 and 8.
+
+Container transfers use native opening and closing animations without
+opening menus. `blocks.container-theatre=true` enables this behavior.
+`blocks.container-theatre-ticks=2` sets the duration from 0 to 4 ticks.
+Invalid transfers are still rejected without animation.
+
 ## Blocks and containers
 
 `mine`, `place` and `interact` are finite actions. Wait for
